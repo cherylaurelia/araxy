@@ -7,8 +7,9 @@ a swarm of small, cheap language-model agents, each of which does one narrow ste
 Araxy only reads code. It never executes, imports or evaluates the code it reviews, never
 contacts a running system, and never writes working exploits.
 
-Status: version 0.1.0, early and under construction. It has not been validated against real
-models, and no benchmark results have been published.
+Status: version 0.1.0, early and under construction. It has been run against one small local
+model on a synthetic benchmark (see [Benchmark](#benchmark)); it has not yet been tried on real
+codebases or real CVEs.
 
 ## How the swarm works
 
@@ -72,6 +73,11 @@ servers such as vLLM, Ollama, llama.cpp and LM Studio.
 `ARAXY_API_KEY`, never from a command-line flag, so it does not end up in shell history or
 process listings.
 
+`ARAXY_JUDGE_MODEL` (or `--judge-model`) names a second model on the same server for the sceptic
+step alone. That step decides whether a lead is reported, and it is where a small model is
+weakest, so a cheap model for the other four steps with a stronger judge is often the better
+trade.
+
 A hosted OpenAI-compatible endpoint:
 
 ```sh
@@ -118,10 +124,11 @@ Common options:
 | `--output FILE` | stdout | Where the report goes |
 | `--include GLOB`, `--exclude GLOB` | | Repeatable; matched against repo-relative paths; exclude wins |
 | `--max-calls N`, `--max-tokens N` | unlimited | Budget limits for the whole scan |
-| `--concurrency N` | `8` | Units reviewed at once |
+| `--concurrency N` | `8` | Model calls in flight at once, across units and the leads inside them |
 | `--min-confidence F` | `0.6` | Sceptic confidence needed to report a finding |
 | `--fail-on {critical,high,medium,low,never}` | `high` | Exit 1 if a finding at or above this severity is reported; in `pr`, only findings the change introduced count |
 | `--model`, `--base-url` | | Override `ARAXY_MODEL`, `ARAXY_BASE_URL` |
+| `--judge-model MODEL` | | A second model for the sceptic step only (or `ARAXY_JUDGE_MODEL`) |
 | `--dry-run` | | List the files and units that would be reviewed and an upper bound on model calls, without calling a model |
 | `-q`, `--quiet` | | No progress on stderr |
 
@@ -214,6 +221,25 @@ counts as **located**. Findings that hit nothing are **false positives**. A case
 every expected flaw is found. The totals report recall (found / expected) and precision
 (found / (found + false positives)). A case whose scan fails counts as unsolved.
 
+### Synthetic apps
+
+`bench/apps` holds 20 small, deliberately flawed apps in 12 languages: 100 planted flaws and 80
+safe look-alikes (functions that do the same kind of thing correctly). Each app has a
+`GROUND_TRUTH.json`. They are test data: read by the scanner, never run.
+
+```sh
+export ARAXY_BASE_URL=... ARAXY_MODEL=...     # and ARAXY_API_KEY, ARAXY_JUDGE_MODEL if wanted
+bench/run.sh my-run                           # reports and SCORE.txt land in bench/results/my-run/
+python3 bench/check_apps.py bench/apps/*/     # checks every answer key against its files
+```
+
+A flaw counts as found when a finding's own location falls inside the flawed function (or, for a
+flaw that crosses files, inside the helper that holds the dangerous line). A finding anywhere
+else is a false alarm. Results so far are in [`bench/README.md`](bench/README.md).
+
+These apps are easier than real code: each flaw sits in one short function, and nothing depends
+on a framework's behaviour. A good score here is necessary, not sufficient.
+
 ## Responsible use
 
 - Review only code you own or are authorised to assess.
@@ -230,8 +256,9 @@ every expected flaw is found. The totals report recall (found / expected) and pr
 - Testing live targets. Araxy is static review only and sends no traffic to running systems.
 - Fine-tuning models for the individual steps.
 - A hosted service. Araxy runs where you run it, against the model endpoint you choose.
-- Per-step model selection from the command line. The `Swarm` class accepts a different model
-  for each step, but the CLI uses one model for all of them.
+- Per-step model selection beyond the judge. The `Swarm` class accepts a different model for
+  each step; the CLI exposes that for the sceptic step only (`--judge-model`).
+- A benchmark of real CVEs. `bench/apps` is synthetic.
 
 ## Development
 

@@ -1,0 +1,37 @@
+{
+  "app": "c-netd",
+  "language": "c",
+  "vulnerabilities": [
+    {"id": "hello-name-overflow", "file": "netd.c", "function": "handle_hello", "start_line": 82, "end_line": 89,
+     "cwe": "CWE-787", "severity": "critical", "title": "Client greeting of up to 255 bytes is copied into a 32-byte stack buffer",
+     "source": "ssize_t n = read_arg(fd, buf, sizeof(buf));",
+     "sink": "memcpy(name, buf, n + 1);"},
+    {"id": "note-syslog-format", "file": "netd.c", "function": "handle_note", "start_line": 22, "end_line": 27,
+     "cwe": "CWE-134", "severity": "high", "title": "Client note is passed to syslog as the format string",
+     "source": "if (read_arg(fd, msg, sizeof(msg)) > 0)",
+     "sink": "syslog(LOG_NOTICE, msg);"},
+    {"id": "ping-host-command-injection", "file": "netd.c", "function": "handle_ping", "start_line": 107, "end_line": 114,
+     "cwe": "CWE-78", "severity": "critical", "title": "Client host name is formatted into a shell command run by system()",
+     "source": "if (read_arg(fd, host, sizeof(host)) <= 0)",
+     "sink": "dprintf(fd, \"ping %d\\n\", system(cmd));"},
+    {"id": "batch-count-alloc-overflow", "file": "netd.c", "function": "handle_batch", "start_line": 37, "end_line": 50,
+     "cwe": "CWE-190", "severity": "high", "title": "Client sample count times element size wraps in a 32-bit size, so the heap buffer is too small for the loop that fills it",
+     "source": "if (recv(fd, &count, sizeof(count), MSG_WAITALL) != sizeof(count))",
+     "sink": "if (!(s = malloc(size)))"},
+    {"id": "log-name-path-traversal", "file": "netd.c", "function": "handle_log", "start_line": 66, "end_line": 73,
+     "cwe": "CWE-22", "severity": "high", "title": "Client log name is joined to the log folder unchecked and the file is sent back",
+     "source": "if (read_arg(fd, name, sizeof(name)) <= 0)",
+     "sink": "FILE *f = fopen(path, \"r\");",
+     "sink_file": "io.c", "sink_function": "send_file", "sink_start_line": 5, "sink_end_line": 15}
+  ],
+  "safe": [
+    {"file": "netd.c", "function": "handle_label", "start_line": 29, "end_line": 35, "looks_like": "CWE-787",
+     "blocker": "if (n > 0 && (size_t)n < sizeof(label))"},
+    {"file": "netd.c", "function": "handle_check", "start_line": 52, "end_line": 59, "looks_like": "CWE-78",
+     "blocker": "if (strcmp(name, checks[i][0]) == 0)"},
+    {"file": "netd.c", "function": "handle_event", "start_line": 75, "end_line": 80, "looks_like": "CWE-134",
+     "blocker": "syslog(LOG_INFO, \"event: %s\", msg);"},
+    {"file": "netd.c", "function": "handle_report", "start_line": 91, "end_line": 98, "looks_like": "CWE-22",
+     "blocker": "if (read_arg(fd, name, sizeof(name)) <= 0 || name[0] == '.' || strchr(name, '/'))"}
+  ]
+}

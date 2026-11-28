@@ -11,7 +11,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .types import SourceFile, Unit
+from .types import SourceFile, Unit, split_lines
 
 _BRACE_LANGUAGES = frozenset(
     {"c", "cpp", "go", "rust", "java", "kotlin", "javascript", "typescript", "csharp", "php", "swift", "scala"}
@@ -90,6 +90,36 @@ def chunk_file(source: SourceFile, *, max_lines: int = 160, overlap: int = 12) -
         )
         for start, end, name in _pack(segments, blank, max_lines, overlap)
     ]
+
+
+def enclosing_definition(unit: Unit, line: int) -> tuple[int, int, str] | None:
+    """The innermost definition in `unit` that holds 1-based `line`: (start_line, end_line, name).
+
+    None when the line is outside the unit, in no definition (imports, globals), or the language
+    has no boundary heuristics. Agents use it to keep a claim about one function from being
+    judged by the lines of a neighbouring one.
+    """
+    if not unit.start_line <= line <= unit.end_line:
+        return None
+    lines = split_lines(unit.text)
+    index = line - unit.start_line
+    if index >= len(lines):
+        return None
+    finder = _finder_for(_canonical_language(unit.language), lines)
+    found: _Block | None = None
+    blocks = finder(0, len(lines) - 1, 0)
+    for _ in range(_MAX_NESTING + 1):
+        block = next((b for b in blocks if b.start <= index <= b.end), None)
+        if block is None:
+            break
+        found = block
+        inner = block.inner
+        if not inner or not block.start < inner[0] <= inner[1] <= block.end:
+            break
+        blocks = finder(*inner)
+    if found is None or not found.name:
+        return None
+    return unit.start_line + found.start, unit.start_line + found.end, found.name
 
 
 # ---------------------------------------------------------------------------------------------

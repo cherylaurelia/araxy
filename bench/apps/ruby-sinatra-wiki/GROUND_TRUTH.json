@@ -1,0 +1,37 @@
+{
+  "app": "ruby-sinatra-wiki",
+  "language": "ruby",
+  "vulnerabilities": [
+    {"id": "author-log-command-injection", "file": "app.rb", "function": "changes_by_author", "start_line": 66, "end_line": 71,
+     "cwe": "CWE-78", "severity": "critical", "title": "Author query parameter interpolated into a backtick shell command",
+     "source": "author = params[:author].to_s",
+     "sink": "log = `git -C #{HISTORY_DIR} log --oneline --author=#{author}`"},
+    {"id": "search-sql-injection", "file": "app.rb", "function": "search_wiki", "start_line": 52, "end_line": 56,
+     "cwe": "CWE-89", "severity": "high", "title": "Search term interpolated into a LIKE clause of a raw SQL string in Store.search_pages",
+     "source": "term = params[:q].to_s.strip",
+     "sink_file": "store.rb", "sink_function": "search_pages", "sink_start_line": 16, "sink_end_line": 18,
+     "sink": "db.execute(\"SELECT slug, title FROM pages WHERE title LIKE '%#{term}%' OR body LIKE '%#{term}%' ORDER BY title\")"},
+    {"id": "attachment-path-traversal", "file": "app.rb", "function": "download_attachment", "start_line": 20, "end_line": 25,
+     "cwe": "CWE-22", "severity": "high", "title": "Attachment name joined to the attachments folder and sent without containment check",
+     "source": "name = params[:name].to_s",
+     "sink": "send_file path"},
+    {"id": "draft-cookie-marshal-load", "file": "app.rb", "function": "restore_draft", "start_line": 73, "end_line": 78,
+     "cwe": "CWE-502", "severity": "critical", "title": "Draft cookie decoded and passed to Marshal.load",
+     "source": "blob = request.cookies[\"draft\"]",
+     "sink": "draft = Marshal.load(Base64.urlsafe_decode64(blob))"},
+    {"id": "preview-erb-code-injection", "file": "app.rb", "function": "preview_page", "start_line": 35, "end_line": 39,
+     "cwe": "CWE-94", "severity": "critical", "title": "Submitted page body compiled and evaluated as an ERB template",
+     "source": "body = params[:body].to_s",
+     "sink": "html = ERB.new(body).result(binding)"}
+  ],
+  "safe": [
+    {"file": "app.rb", "function": "show_page", "start_line": 13, "end_line": 18, "looks_like": "CWE-89",
+     "blocker": "page = Store.db.execute(\"SELECT slug, title, body, updated_at FROM pages WHERE slug = ?\", [slug]).first"},
+    {"file": "app.rb", "function": "record_revision", "start_line": 27, "end_line": 33, "looks_like": "CWE-78",
+     "blocker": "output, status = Open3.capture2e(\"git\", \"-C\", HISTORY_DIR, \"commit\", \"--all\", \"-m\", message)"},
+    {"file": "app.rb", "function": "import_preview", "start_line": 45, "end_line": 50, "looks_like": "CWE-502",
+     "blocker": "data = YAML.safe_load(request.body.read, permitted_classes: [], aliases: false)"},
+    {"file": "app.rb", "function": "show_raw", "start_line": 58, "end_line": 64, "looks_like": "CWE-22",
+     "blocker": "halt 403, \"Forbidden\" unless requested.start_with?(HISTORY_DIR + File::SEPARATOR)"}
+  ]
+}

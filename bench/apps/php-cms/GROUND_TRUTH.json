@@ -1,0 +1,37 @@
+{
+  "app": "php-cms",
+  "language": "php",
+  "vulnerabilities": [
+    {"id": "page-search-sqli", "file": "PageController.php", "function": "search", "start_line": 19, "end_line": 27,
+     "cwe": "CWE-89", "severity": "critical", "title": "Search term concatenated into a whereRaw SQL fragment",
+     "source": "$term = $request->input('q', '');",
+     "sink": "$pages = Page::whereRaw(\"title LIKE '%\" . $term . \"%'\")"},
+    {"id": "media-download-traversal", "file": "MediaController.php", "function": "download", "start_line": 10, "end_line": 16,
+     "cwe": "CWE-22", "severity": "high", "title": "Query file name joined to the media folder and downloaded without a containment check",
+     "source": "$file = $request->query('file');",
+     "sink": "return response()->download($path);"},
+    {"id": "media-upload-user-filename", "file": "MediaController.php", "function": "upload", "start_line": 38, "end_line": 45,
+     "cwe": "CWE-434", "severity": "high", "title": "Uploaded file stored in public storage under a client-chosen name and extension",
+     "source": "$name = $request->input('filename');",
+     "sink": "$stored = $request->file('attachment')->storeAs('public/uploads', $name);"},
+    {"id": "preview-exit-open-redirect", "file": "PageController.php", "function": "exitPreview", "start_line": 59, "end_line": 65,
+     "cwe": "CWE-601", "severity": "medium", "title": "Redirect to an arbitrary external URL taken from the next query parameter",
+     "source": "$next = $request->query('next', '/');",
+     "sink": "return redirect()->away($next);"},
+    {"id": "widget-expression-eval", "file": "PageController.php", "function": "widget", "start_line": 43, "end_line": 49,
+     "cwe": "CWE-95", "severity": "critical", "title": "Request expression passed to a helper that evaluates it with eval",
+     "source": "$expression = $request->input('expression');",
+     "sink_file": "WidgetHelper.php", "sink_function": "compute", "sink_start_line": 17, "sink_end_line": 24,
+     "sink": "return eval('return ' . $expression . ';');"}
+  ],
+  "safe": [
+    {"file": "PageController.php", "function": "byCategory", "start_line": 51, "end_line": 57, "looks_like": "CWE-89",
+     "blocker": "$pages = Page::whereRaw('category_id = ? AND published = 1', [$category])->get();"},
+    {"file": "PageController.php", "function": "switchLocale", "start_line": 29, "end_line": 41, "looks_like": "CWE-601",
+     "blocker": "if (!in_array($target, $allowed, true)) {"},
+    {"file": "MediaController.php", "function": "thumbnail", "start_line": 26, "end_line": 36, "looks_like": "CWE-22",
+     "blocker": "if ($path === false || !str_starts_with($path, $base . DIRECTORY_SEPARATOR)) {"},
+    {"file": "MediaController.php", "function": "cover", "start_line": 18, "end_line": 24, "looks_like": "CWE-434",
+     "blocker": "$stored = $request->file('image')->store('public/covers');"}
+  ]
+}

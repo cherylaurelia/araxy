@@ -1,0 +1,37 @@
+{
+  "app": "ruby-rails-jobs",
+  "language": "ruby",
+  "vulnerabilities": [
+    {"id": "job-search-sqli", "file": "jobs_controller.rb", "function": "search", "start_line": 9, "end_line": 14,
+     "cwe": "CWE-89", "severity": "critical", "title": "Search term interpolated into a SQL where clause",
+     "source": "term = params[:q].to_s",
+     "sink": "@jobs = Job.where(\"title LIKE '%#{term}%' OR description LIKE '%#{term}%'\")"},
+    {"id": "application-return-redirect", "file": "applications_controller.rb", "function": "create", "start_line": 5, "end_line": 12,
+     "cwe": "CWE-601", "severity": "medium", "title": "Redirect to request-supplied return_to with other hosts allowed",
+     "source": "redirect_to params[:return_to], allow_other_host: true",
+     "sink": "redirect_to params[:return_to], allow_other_host: true"},
+    {"id": "job-preview-xss", "file": "jobs_controller.rb", "function": "preview", "start_line": 20, "end_line": 23,
+     "cwe": "CWE-79", "severity": "high", "title": "Request headline rendered into HTML marked html_safe",
+     "source": "headline = params[:headline]",
+     "sink": "render html: \"<div class=\\\"job-preview\\\"><h2>#{headline}</h2></div>\".html_safe"},
+    {"id": "job-export-cmdi", "file": "jobs_controller.rb", "function": "export", "start_line": 34, "end_line": 38,
+     "cwe": "CWE-78", "severity": "critical", "title": "Request folder interpolated into a shell command string",
+     "source": "folder = params[:folder]",
+     "sink": "system(\"tar -czf /tmp/job_export.tgz -C /var/jobboard/exports #{folder}\")"},
+    {"id": "resume-download-traversal", "file": "applications_controller.rb", "function": "download", "start_line": 21, "end_line": 25,
+     "cwe": "CWE-22", "severity": "high", "title": "Request filename joined onto resume folder and read without containment check",
+     "source": "filename = params[:filename]",
+     "sink_file": "resume_store.rb", "sink_function": "read_resume", "sink_start_line": 9, "sink_end_line": 12,
+     "sink": "File.binread(path)"}
+  ],
+  "safe": [
+    {"file": "jobs_controller.rb", "function": "switch_view", "start_line": 16, "end_line": 18, "looks_like": "CWE-601",
+     "blocker": "redirect_to VIEW_PATHS.fetch(params[:view], jobs_path)"},
+    {"file": "jobs_controller.rb", "function": "by_company", "start_line": 29, "end_line": 32, "looks_like": "CWE-89",
+     "blocker": "@jobs = Job.where(\"company_id = ? AND status = ?\", params[:company_id], \"open\")"},
+    {"file": "applications_controller.rb", "function": "resume_text", "start_line": 14, "end_line": 19, "looks_like": "CWE-78",
+     "blocker": "text, status = Open3.capture2(\"pdftotext\", \"-layout\", upload.path, \"-\")"},
+    {"file": "resume_store.rb", "function": "read_cover_letter", "start_line": 21, "end_line": 25, "looks_like": "CWE-22",
+     "blocker": "raise ArgumentError, \"not found\" unless path.start_with?(LETTERS_DIR + File::SEPARATOR)"}
+  ]
+}

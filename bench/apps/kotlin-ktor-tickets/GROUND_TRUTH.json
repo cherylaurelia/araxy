@@ -1,0 +1,37 @@
+{
+  "app": "kotlin-ktor-tickets",
+  "language": "kotlin",
+  "vulnerabilities": [
+    {"id": "ticket-search-sqli", "file": "Routes.kt", "function": "searchTickets", "start_line": 30, "end_line": 38,
+     "cwe": "CWE-89", "severity": "critical", "title": "Search term interpolated into a SQL LIKE query run with createStatement",
+     "source": "val term = call.request.queryParameters[\"q\"].orEmpty()",
+     "sink": "val rows = db.createStatement().executeQuery(\"SELECT id, subject FROM tickets WHERE subject LIKE '%$term%' ORDER BY id DESC\")"},
+    {"id": "export-download-path-traversal", "file": "TicketService.kt", "function": "downloadExport", "start_line": 36, "end_line": 41,
+     "cwe": "CWE-22", "severity": "high", "title": "Query-string file name joined to the export folder and served without containment check",
+     "source": "val fileName = call.request.queryParameters[\"file\"] ?: return call.respond(HttpStatusCode.BadRequest)",
+     "sink": "call.respondFile(file)"},
+    {"id": "export-label-command-injection", "file": "Routes.kt", "function": "exportTicket", "start_line": 65, "end_line": 70,
+     "sink_file": "TicketService.kt", "sink_function": "archiveTicket", "sink_start_line": 48, "sink_end_line": 53,
+     "cwe": "CWE-78", "severity": "critical", "title": "Form label passed to a helper that builds a sh -c tar command line",
+     "source": "val label = call.receiveParameters()[\"label\"] ?: \"ticket-$id\"",
+     "sink": "val process = Runtime.getRuntime().exec(arrayOf(\"sh\", \"-c\", \"tar -czf ${target.path} -C /srv/support/tickets $id\"))"},
+    {"id": "webhook-test-ssrf", "file": "TicketService.kt", "function": "pingWebhook", "start_line": 27, "end_line": 34,
+     "cwe": "CWE-918", "severity": "high", "title": "User-supplied webhook URL fetched by the server and response echoed back",
+     "source": "val target = call.receiveParameters()[\"url\"].orEmpty()",
+     "sink": "val connection = URL(target).openConnection() as HttpURLConnection"},
+    {"id": "ticket-preview-xss", "file": "Routes.kt", "function": "renderPreview", "start_line": 72, "end_line": 75,
+     "cwe": "CWE-79", "severity": "medium", "title": "Ticket body from the form written unescaped into an HTML response",
+     "source": "val body = call.receiveParameters()[\"body\"].orEmpty()",
+     "sink": "call.respondText(\"<div class=\\\"ticket-body\\\">$body</div>\", ContentType.Text.Html)"}
+  ],
+  "safe": [
+    {"file": "TicketService.kt", "function": "showTicket", "start_line": 17, "end_line": 25, "looks_like": "CWE-89",
+     "blocker": "val stmt = db.prepareStatement(\"SELECT subject, status, created_at FROM tickets WHERE ref = ?\")"},
+    {"file": "Routes.kt", "function": "downloadAttachment", "start_line": 58, "end_line": 63, "looks_like": "CWE-22",
+     "blocker": "if (!file.toPath().startsWith(attachmentRoot.toPath()) || !file.isFile) return call.respond(HttpStatusCode.NotFound)"},
+    {"file": "Routes.kt", "function": "runDiagnostics", "start_line": 40, "end_line": 47, "looks_like": "CWE-78",
+     "blocker": "val command = diagnosticCommands[check] ?: return call.respond(HttpStatusCode.BadRequest)"},
+    {"file": "TicketService.kt", "function": "previewReply", "start_line": 55, "end_line": 59, "looks_like": "CWE-79",
+     "blocker": "val text = StringEscapeUtils.escapeHtml4(reply)"}
+  ]
+}

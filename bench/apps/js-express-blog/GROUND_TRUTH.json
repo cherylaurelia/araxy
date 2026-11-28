@@ -1,0 +1,37 @@
+{
+  "app": "js-express-blog",
+  "language": "javascript",
+  "vulnerabilities": [
+    {"id": "comment-preview-xss", "file": "app.js", "function": "previewComment", "start_line": 47, "end_line": 51,
+     "cwe": "CWE-79", "severity": "medium", "title": "Comment text from the request body is written into HTML without escaping",
+     "source": "const text = req.body.text || '';",
+     "sink": "res.send(`<div class=\"comment\"><strong>${escapeHtml(author)}</strong><p>${text}</p></div>`);"},
+    {"id": "posts-by-author-sqli", "file": "app.js", "function": "postsByAuthor", "start_line": 67, "end_line": 73,
+     "cwe": "CWE-89", "severity": "critical", "title": "Author query parameter is interpolated into a SQL string",
+     "source": "const author = req.query.author;",
+     "sink": "db.all(`SELECT id, title FROM posts WHERE author = '${author}' ORDER BY created_at DESC`, (err, rows) => {"},
+    {"id": "logout-open-redirect", "file": "app.js", "function": "logout", "start_line": 80, "end_line": 84,
+     "cwe": "CWE-601", "severity": "medium", "title": "Logout redirects to an unvalidated returnTo query parameter",
+     "source": "const returnTo = req.query.returnTo || '/';",
+     "sink": "res.redirect(returnTo);"},
+    {"id": "attachment-path-traversal", "file": "app.js", "function": "downloadAttachment", "start_line": 25, "end_line": 32,
+     "cwe": "CWE-22", "severity": "high", "title": "Attachment file name from the query string is joined to the upload folder and read without a containment check",
+     "source": "const fileName = req.query.file;",
+     "sink": "fs.readFile(filePath, (err, data) => {"},
+    {"id": "settings-prototype-pollution", "file": "app.js", "function": "updateSettings", "start_line": 61, "end_line": 65,
+     "cwe": "CWE-1321", "severity": "high", "title": "Request body is recursively merged into site settings without filtering prototype keys",
+     "source": "const changes = req.body;",
+     "sink_file": "helpers.js", "sink_function": "mergeDeep", "sink_start_line": 12, "sink_end_line": 23,
+     "sink": "target[key] = value;"}
+  ],
+  "safe": [
+    {"file": "app.js", "function": "showPost", "start_line": 34, "end_line": 39, "looks_like": "CWE-89",
+     "blocker": "db.get('SELECT id, title, body, author FROM posts WHERE id = ?', [req.params.id], (err, post) => {"},
+    {"file": "app.js", "function": "goToSection", "start_line": 41, "end_line": 45, "looks_like": "CWE-601",
+     "blocker": "const target = Object.hasOwn(LANDING_PAGES, section) ? LANDING_PAGES[section] : '/';"},
+    {"file": "app.js", "function": "serveThemeAsset", "start_line": 53, "end_line": 59, "looks_like": "CWE-22",
+     "blocker": "if (!requested.startsWith(THEME_DIR + path.sep)) {"},
+    {"file": "app.js", "function": "authorProfile", "start_line": 75, "end_line": 78, "looks_like": "CWE-79",
+     "blocker": "res.send(`<h2>Posts by ${escapeHtml(name)}</h2><div id=\"posts\"></div>`);"}
+  ]
+}

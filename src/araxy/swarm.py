@@ -44,9 +44,31 @@ class _Outcome:
 
     findings: list[Finding] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(_COUNTERS, 0))
-    error: str = ""
+    errors: list[str] = field(default_factory=list)
     budget_exhausted: bool = False
     reviewed: bool = False  # the first step ran, so the unit was actually looked at
+
+    def absorb(self, part: "_Outcome") -> None:
+        """Add what following one entry point produced."""
+        self.findings.extend(part.findings)
+        self.errors.extend(part.errors)
+        for name, value in part.counts.items():
+            self.counts[name] += value
+        self.budget_exhausted = self.budget_exhausted or part.budget_exhausted
+
+
+class _Limited:
+    """A model behind a shared gate, so at most `concurrency` calls are in flight however many
+    units and entry points are being worked on."""
+
+    def __init__(self, model: ChatModel, gate: threading.BoundedSemaphore):
+        self._model = model
+        self._gate = gate
+        self.name = getattr(model, "name", "model")
+
+    def complete(self, system: str, user: str, **kwargs: Any) -> Any:
+        with self._gate:
+            return self._model.complete(system, user, **kwargs)
 
 
 class Swarm:
@@ -102,7 +124,8 @@ class Swarm:
         self.max_context_snippets = max(0, max_context_snippets)
         self._on_event = on_event
         self._event_lock = threading.Lock()
-        chosen = {step: (models or {}).get(step, model) for step in STEPS}
+        gate = threading.BoundedSemaphore(concurrency)
+        chosen = {step: _Limited((models or {}).get(step, model), gate) for step in STEPS}
         self.surface = SurfaceAgent(chosen["surface"], self.budget)
         self.tracer = TracerAgent(chosen["tracer"], self.budget)
         self.hypothesis = HypothesisAgent(chosen["hypothesis"], self.budget)
@@ -116,7 +139,10 @@ class Swarm:
         outcomes: dict[int, _Outcome] = {}
         stop = threading.Event()
         queue = iter(enumerate(units))
-        with ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy") as pool:
+        with (
+            ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy") as pool,
+            ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-lead") as leads,
+        ):
             pending: dict[Future[_Outcome], int] = {}
 
             def fill() -> None:
@@ -124,7 +150,7 @@ class Swarm:
                     item = next(queue, None)
                     if item is None:
                         return
-                    pending[pool.submit(self._review, item[1], stop)] = item[0]
+                    pending[pool.submit(self._review, item[1], stop, leads)] = item[0]
 
             fill()
             while pending:
@@ -143,7 +169,7 @@ class Swarm:
         stats: dict[str, Any] = {"units": sum(o.reviewed for o in ordered), "units_total": len(units)}
         for name in _COUNTERS:
             stats[name] = sum(o.counts[name] for o in ordered)
-        errors = [o.error for o in ordered if o.error]
+        errors = [e for o in ordered for e in o.errors]
         stats["errors"] = len(errors)
         for name in ("llm_calls", "prompt_tokens", "completion_tokens"):
             stats[name] = after[name] - before[name]
@@ -166,7 +192,9 @@ class Swarm:
             except Exception:  # noqa: BLE001 - a broken progress printer must not stop the scan
                 pass
 
-    def _review(self, unit: Unit, stop: threading.Event) -> _Outcome:
+    def _review(self, unit: Unit, stop: threading.Event, leads: ThreadPoolExecutor) -> _Outcome:
+        """One unit: find its entry points, then follow them side by side on the `leads` pool.
+        Results are merged in entry-point order, so the output does not depend on timing."""
         outcome = _Outcome()
         self._emit("unit_start", {"unit_id": unit.id})
         try:
@@ -174,19 +202,35 @@ class Swarm:
                 raise BudgetExceeded("budget spent before this unit started")
             entries = self.surface.run(unit)
             outcome.reviewed = True
-            for entry in entries:
-                outcome.counts["entry_points"] += 1
-                self._follow(unit, entry, outcome)
+            outcome.counts["entry_points"] += len(entries)
+            for part in leads.map(lambda entry: self._lead(unit, entry), entries):
+                outcome.absorb(part)
         except BudgetExceeded:
             outcome.budget_exhausted = True
         except LLMError as exc:
-            outcome.error = f"{unit.id}: {exc}"
-            self._emit("error", {"unit_id": unit.id, "message": outcome.error})
+            self._failed(unit, outcome, str(exc))
         except Exception as exc:  # noqa: BLE001 - one unit's surprise must not discard the whole scan
-            outcome.error = f"{unit.id}: unexpected {type(exc).__name__}: {str(exc)[:300]}"
-            self._emit("error", {"unit_id": unit.id, "message": outcome.error})
+            self._failed(unit, outcome, f"unexpected {type(exc).__name__}: {str(exc)[:300]}")
         self._emit("unit_done", {"unit_id": unit.id, "findings": len(outcome.findings)})
         return outcome
+
+    def _lead(self, unit: Unit, entry: EntryPoint) -> _Outcome:
+        """Follow one entry point. Never raises: what went wrong is recorded in the outcome."""
+        part = _Outcome()
+        try:
+            self._follow(unit, entry, part)
+        except BudgetExceeded:
+            part.budget_exhausted = True
+        except LLMError as exc:
+            self._failed(unit, part, str(exc))
+        except Exception as exc:  # noqa: BLE001 - one lead's surprise must not discard the rest
+            self._failed(unit, part, f"unexpected {type(exc).__name__}: {str(exc)[:300]}")
+        return part
+
+    def _failed(self, unit: Unit, outcome: _Outcome, message: str) -> None:
+        text = f"{unit.id}: {message}"
+        outcome.errors.append(text)
+        self._emit("error", {"unit_id": unit.id, "message": text})
 
     def _trace(self, unit: Unit, entry: EntryPoint) -> tuple[TraceResult, list[Snippet]]:
         """Trace one entry point, fetching definitions the tracer asks for in bounded rounds."""
@@ -217,14 +261,24 @@ class Swarm:
         return result, context
 
     def _follow(self, unit: Unit, entry: EntryPoint, outcome: _Outcome) -> None:
-        trace, context = self._trace(unit, entry)
+        """Take one entry point down the line. A step that gets no usable answer loses that one
+        lead (recorded as an error, so the scan reports itself incomplete), not the whole unit."""
+        try:
+            trace, context = self._trace(unit, entry)
+        except LLMError as exc:
+            self._failed(unit, outcome, f"entry at line {entry.line}: {exc}")
+            return
         for flow in trace.flows:
             outcome.counts["flows"] += 1
-            hypothesis = self.hypothesis.run(unit, flow, context)
-            if hypothesis is None:
+            try:
+                hypothesis = self.hypothesis.run(unit, flow, context)
+                if hypothesis is None:
+                    continue
+                outcome.counts["hypotheses"] += 1
+                verdict = self.skeptic.run(unit, hypothesis, context)
+            except LLMError as exc:
+                self._failed(unit, outcome, f"flow to line {flow.sink_line}: {exc}")
                 continue
-            outcome.counts["hypotheses"] += 1
-            verdict = self.skeptic.run(unit, hypothesis, context)
             kept, dropped = verify_all(verdict.evidence, self.files)
             outcome.counts["dropped_evidence"] += len(dropped)
             if verdict.status == "refuted":

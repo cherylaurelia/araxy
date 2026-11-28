@@ -1,0 +1,37 @@
+{
+  "app": "py-fastapi-reports",
+  "language": "python",
+  "vulnerabilities": [
+    {"id": "preview-template-ssti", "file": "main.py", "function": "preview_report", "start_line": 29, "end_line": 32,
+     "cwe": "CWE-94", "severity": "critical", "title": "Jinja2 template compiled from request body text",
+     "source": "def preview_report(layout: str = Body(..., embed=True), title: str = Body(\"Untitled\", embed=True)):",
+     "sink": "page = Template(layout)"},
+    {"id": "download-path-traversal", "file": "main.py", "function": "download_report", "start_line": 60, "end_line": 65,
+     "cwe": "CWE-22", "severity": "high", "title": "Query parameter joined into a file path and served without containment check",
+     "source": "def download_report(name: str = Query(...)):",
+     "sink": "return FileResponse(path)"},
+    {"id": "logo-fetch-ssrf", "file": "main.py", "function": "fetch_logo", "start_line": 68, "end_line": 72,
+     "cwe": "CWE-918", "severity": "high", "title": "Server fetches an arbitrary user-supplied URL",
+     "source": "def fetch_logo(url: str = Body(..., embed=True)):",
+     "sink": "resp = httpx.get(url, timeout=10)"},
+    {"id": "bundle-command-injection", "file": "main.py", "function": "bundle_reports", "start_line": 45, "end_line": 48,
+     "cwe": "CWE-78", "severity": "critical", "title": "Query parameter interpolated into a shell command in the bundling helper",
+     "source": "def bundle_reports(label: str = Query(..., min_length=1)):",
+     "sink_file": "render.py", "sink_function": "compress_bundle", "sink_start_line": 28, "sink_end_line": 31,
+     "sink": "subprocess.run(f\"tar -czf {archive} -C {folder} .\", shell=True, check=True)"},
+    {"id": "schedule-yaml-deserialization", "file": "main.py", "function": "import_schedule", "start_line": 75, "end_line": 80,
+     "cwe": "CWE-502", "severity": "critical", "title": "Request body parsed with the full YAML loader",
+     "source": "raw = await request.body()",
+     "sink": "config = yaml.load(raw, Loader=yaml.Loader)"}
+  ],
+  "safe": [
+    {"file": "main.py", "function": "read_archive", "start_line": 35, "end_line": 42, "looks_like": "CWE-22",
+     "blocker": "if not path.is_relative_to(ARCHIVE_DIR):"},
+    {"file": "main.py", "function": "notify_team", "start_line": 51, "end_line": 57, "looks_like": "CWE-918",
+     "blocker": "host = WEBHOOK_HOSTS.get(target)"},
+    {"file": "main.py", "function": "summary_page", "start_line": 83, "end_line": 86, "looks_like": "CWE-94",
+     "blocker": "template = render.env.get_template(\"summary.html\")"},
+    {"file": "render.py", "function": "html_to_pdf", "start_line": 21, "end_line": 25, "looks_like": "CWE-78",
+     "blocker": "subprocess.run([\"wkhtmltopdf\", \"--title\", title, source, target], check=True, timeout=60)"}
+  ]
+}

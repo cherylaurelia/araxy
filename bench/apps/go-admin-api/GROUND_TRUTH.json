@@ -1,0 +1,37 @@
+{
+  "app": "go-admin-api",
+  "language": "go",
+  "vulnerabilities": [
+    {"id": "users-order-by-sqli", "file": "handlers.go", "function": "listUsers", "start_line": 52, "end_line": 65,
+     "cwe": "CWE-89", "severity": "high", "title": "Sort query parameter formatted into ORDER BY clause of users query",
+     "source": "sort := r.URL.Query().Get(\"sort\")",
+     "sink": "rows, err := s.db.Query(fmt.Sprintf(\"SELECT email FROM users ORDER BY %s\", sort))"},
+    {"id": "welcome-reflected-xss", "file": "handlers.go", "function": "welcome", "start_line": 77, "end_line": 81,
+     "cwe": "CWE-79", "severity": "medium", "title": "Name query parameter written unescaped into an HTML response",
+     "source": "name := r.URL.Query().Get(\"name\")",
+     "sink": "fmt.Fprintf(w, \"<h1>Welcome back, %s</h1>\", name)"},
+    {"id": "ping-command-injection", "file": "handlers.go", "function": "pingHost", "start_line": 32, "end_line": 36,
+     "cwe": "CWE-78", "severity": "critical", "title": "Host form value concatenated into a shell command",
+     "source": "host := r.FormValue(\"host\")",
+     "sink": "out, _ := exec.Command(\"sh\", \"-c\", \"ping -c 1 \"+host).CombinedOutput()"},
+    {"id": "export-delete-path-traversal", "file": "handlers.go", "function": "deleteExport", "start_line": 44, "end_line": 50,
+     "cwe": "CWE-22", "severity": "high", "title": "Export name form value joined to export directory and deleted without containment check",
+     "source": "name := r.FormValue(\"name\")",
+     "sink_file": "main.go", "sink_function": "removeExport", "sink_start_line": 42, "sink_end_line": 44,
+     "sink": "return os.Remove(filepath.Join(exportDir, name))"},
+    {"id": "logout-open-redirect", "file": "main.go", "function": "logout", "start_line": 46, "end_line": 50,
+     "cwe": "CWE-601", "severity": "medium", "title": "Next query parameter used as redirect target without validation",
+     "source": "next := r.URL.Query().Get(\"next\")",
+     "sink": "http.Redirect(w, r, next, http.StatusFound)"}
+  ],
+  "safe": [
+    {"file": "handlers.go", "function": "listAudit", "start_line": 14, "end_line": 30, "looks_like": "CWE-89",
+     "blocker": "col, ok := auditColumns[r.URL.Query().Get(\"sort\")]"},
+    {"file": "handlers.go", "function": "notice", "start_line": 38, "end_line": 42, "looks_like": "CWE-79",
+     "blocker": "fmt.Fprintf(w, \"<div class=\\\"notice\\\">%s</div>\", html.EscapeString(msg))"},
+    {"file": "handlers.go", "function": "checkHost", "start_line": 67, "end_line": 75, "looks_like": "CWE-78",
+     "blocker": "out, _ := exec.Command(\"ping\", \"-c\", \"1\", ip.String()).CombinedOutput()"},
+    {"file": "main.go", "function": "downloadExport", "start_line": 52, "end_line": 59, "looks_like": "CWE-22",
+     "blocker": "if !strings.HasPrefix(path, exportDir+string(os.PathSeparator)) {"}
+  ]
+}

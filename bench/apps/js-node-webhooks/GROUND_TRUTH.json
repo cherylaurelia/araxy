@@ -1,0 +1,37 @@
+{
+  "app": "js-node-webhooks",
+  "language": "javascript",
+  "vulnerabilities": [
+    {"id": "forward-ssrf", "file": "server.js", "function": "forwardEvent", "start_line": 12, "end_line": 17,
+     "cwe": "CWE-918", "severity": "high", "title": "Webhook forward target URL from request body is fetched server-side without restriction",
+     "source": "const { target, event, data } = await readJson(req);",
+     "sink_file": "relay.js", "sink_function": "deliver", "sink_start_line": 43, "sink_end_line": 51,
+     "sink": "const req = client.request(url, { method: 'POST', headers: defaultHeaders() }, (res) => { res.resume(); resolve(res.statusCode); });"},
+    {"id": "hook-command-injection", "file": "relay.js", "function": "runLocalHook", "start_line": 35, "end_line": 41,
+     "cwe": "CWE-78", "severity": "critical", "title": "Hook name and event from request body interpolated into a shell command",
+     "source": "const { hook, event } = await readJson(req);",
+     "sink": "exec(`sh hooks/${hook}.sh ${event}`, { timeout: 10000 }, (err, stdout) => {"},
+    {"id": "transform-code-injection", "file": "server.js", "function": "applyTransform", "start_line": 46, "end_line": 50,
+     "cwe": "CWE-94", "severity": "critical", "title": "Transform expression from request body compiled with new Function",
+     "source": "const { expression, payload } = await readJson(req);",
+     "sink": "const transform = new Function('payload', `return (${expression});`);"},
+    {"id": "event-filter-regex", "file": "server.js", "function": "filterEvents", "start_line": 40, "end_line": 44,
+     "cwe": "CWE-1333", "severity": "medium", "title": "Regular expression built from the pattern query parameter",
+     "source": "const pattern = new URL(req.url, 'http://localhost').searchParams.get('pattern') || '';",
+     "sink": "const matcher = new RegExp(pattern);"},
+    {"id": "delivery-log-traversal", "file": "server.js", "function": "readDeliveryLog", "start_line": 19, "end_line": 25,
+     "cwe": "CWE-22", "severity": "high", "title": "Log file name from query string joined to log folder and read without containment check",
+     "source": "const name = new URL(req.url, 'http://localhost').searchParams.get('name') || '';",
+     "sink": "fs.readFile(path.join(LOG_DIR, name), 'utf8', (err, text) => {"}
+  ],
+  "safe": [
+    {"file": "relay.js", "function": "downloadArchive", "start_line": 24, "end_line": 29, "looks_like": "CWE-22",
+     "blocker": "if (!file.startsWith(ARCHIVE_DIR + path.sep)) return send(res, 403, { error: 'forbidden' });"},
+    {"file": "relay.js", "function": "searchEvents", "start_line": 53, "end_line": 58, "looks_like": "CWE-1333",
+     "blocker": "const escaped = term.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');"},
+    {"file": "server.js", "function": "showCommit", "start_line": 31, "end_line": 38, "looks_like": "CWE-78",
+     "blocker": "if (!/^[0-9a-f]{7,40}$/.test(sha)) return send(res, 400, { error: 'invalid commit id' });"},
+    {"file": "server.js", "function": "pingDestination", "start_line": 52, "end_line": 58, "looks_like": "CWE-918",
+     "blocker": "const target = DESTINATIONS.get(destination);"}
+  ]
+}

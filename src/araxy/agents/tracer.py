@@ -82,8 +82,10 @@ For each flow give:
 - path: the hops from the entry to the sink, in order, one short sentence each.
 - sanitizers: every check, conversion or encoding on the way, even if it looks weak. [] if none.
 
-If the data is passed to a function whose body you cannot see and need in order to finish, put \
-that function's name in "needs". Otherwise "needs" is [].
+If the data is passed to a function that is not defined in the code shown (for example one \
+imported from another file of the project), you cannot see what it does with the data: put that \
+function's name in "needs" and it will be shown to you. Standard-library and framework functions \
+do not go in "needs". Otherwise "needs" is [].
 
 If the data reaches no sink, reply {"flows": [], "needs": []}.
 

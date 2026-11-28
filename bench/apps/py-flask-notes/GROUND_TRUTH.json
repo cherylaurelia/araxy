@@ -1,0 +1,37 @@
+{
+  "app": "py-flask-notes",
+  "language": "python",
+  "vulnerabilities": [
+    {"id": "search-notes-sqli", "file": "app.py", "function": "search_notes", "start_line": 16, "end_line": 20,
+     "cwe": "CWE-89", "severity": "critical", "title": "Search term interpolated into SQL LIKE query via f-string",
+     "source": "term = request.args.get(\"q\", \"\")",
+     "sink": "rows = db.execute(f\"SELECT id, title FROM notes WHERE title LIKE '%{term}%'\").fetchall()"},
+    {"id": "backup-notebook-cmdi", "file": "app.py", "function": "backup_notebook", "start_line": 30, "end_line": 33,
+     "cwe": "CWE-78", "severity": "critical", "title": "Notebook name from form interpolated into os.system shell command",
+     "source": "notebook = request.form.get(\"notebook\", \"default\")",
+     "sink": "os.system(f\"tar czf backups/{notebook}.tar.gz notebooks/{notebook}\")"},
+    {"id": "download-attachment-path-traversal", "file": "app.py", "function": "download_attachment", "start_line": 45, "end_line": 48,
+     "cwe": "CWE-22", "severity": "high", "title": "Attachment name from query string joined to base folder and opened without containment check",
+     "source": "name = request.args.get(\"name\", \"\")",
+     "sink_file": "storage.py", "sink_function": "read_attachment", "sink_start_line": 16, "sink_end_line": 19,
+     "sink": "with open(path, \"rb\") as fh:"},
+    {"id": "preview-note-xss", "file": "app.py", "function": "preview_note", "start_line": 79, "end_line": 81,
+     "cwe": "CWE-79", "severity": "medium", "title": "Posted note body reflected into HTML response without escaping",
+     "source": "body = request.form.get(\"body\", \"\")",
+     "sink": "return f\"<div class='preview'>{body}</div>\""},
+    {"id": "import-note-ssrf", "file": "app.py", "function": "import_note", "start_line": 52, "end_line": 58,
+     "cwe": "CWE-918", "severity": "high", "title": "Server fetches arbitrary user-supplied URL with requests.get",
+     "source": "url = request.form.get(\"url\", \"\")",
+     "sink": "resp = requests.get(url, timeout=10)"}
+  ],
+  "safe": [
+    {"file": "app.py", "function": "notebook_page", "start_line": 24, "end_line": 26, "looks_like": "CWE-79",
+     "blocker": "heading = escape(name)"},
+    {"file": "app.py", "function": "notes_by_tag", "start_line": 37, "end_line": 41, "looks_like": "CWE-89",
+     "blocker": "rows = db.execute(\"SELECT id, title FROM notes WHERE tag = ?\", (tag,)).fetchall()"},
+    {"file": "app.py", "function": "convert_note", "start_line": 62, "end_line": 75, "looks_like": "CWE-78",
+     "blocker": "if fmt not in CONVERT_FORMATS:"},
+    {"file": "storage.py", "function": "load_export", "start_line": 32, "end_line": 38, "looks_like": "CWE-22",
+     "blocker": "if os.path.commonpath([base, path]) != base:"}
+  ]
+}

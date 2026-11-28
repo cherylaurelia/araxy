@@ -1,0 +1,37 @@
+{
+  "app": "py-cli-backup",
+  "language": "python",
+  "vulnerabilities": [
+    {"id": "compressor-env-shell-injection", "file": "backup.py", "function": "cmd_create", "start_line": 65, "end_line": 69,
+     "cwe": "CWE-78", "severity": "critical", "title": "BACKUP_COMPRESSOR env var and path argument interpolated into a shell command",
+     "source": "tool = os.environ.get(\"BACKUP_COMPRESSOR\", \"gzip\")",
+     "sink_file": "archive.py", "sink_function": "compress", "sink_start_line": 13, "sink_end_line": 16,
+     "sink": "subprocess.run(f\"tar -cf - {path} | {tool} > {output}\", shell=True, check=True)"},
+    {"id": "zip-extract-path-traversal", "file": "backup.py", "function": "cmd_extract", "start_line": 39, "end_line": 47,
+     "cwe": "CWE-22", "severity": "high", "title": "Archive entry names joined to destination and written without containment check",
+     "source": "for name in zf.namelist():",
+     "sink": "with open(target, \"wb\") as out:"},
+    {"id": "manifest-pickle-load", "file": "backup.py", "function": "cmd_inspect", "start_line": 58, "end_line": 62,
+     "cwe": "CWE-502", "severity": "critical", "title": "Manifest file named on the command line is unpickled",
+     "source": "blob = fh.read()",
+     "sink": "manifest = pickle.loads(blob)"},
+    {"id": "config-file-exec", "file": "backup.py", "function": "load_settings", "start_line": 29, "end_line": 36,
+     "cwe": "CWE-94", "severity": "high", "title": "Config file chosen by BACKUP_CONFIG is executed as Python",
+     "source": "source = fh.read()",
+     "sink": "exec(source, {}, settings)"},
+    {"id": "search-label-sqli", "file": "backup.py", "function": "cmd_search", "start_line": 16, "end_line": 20,
+     "cwe": "CWE-89", "severity": "high", "title": "Search label from argv formatted into a SQLite query",
+     "source": "label = args.label",
+     "sink": "for row in conn.execute(query):"}
+  ],
+  "safe": [
+    {"file": "backup.py", "function": "record_snapshot", "start_line": 50, "end_line": 55, "looks_like": "CWE-89",
+     "blocker": "\"INSERT INTO snapshots (label, path, created) VALUES (?, ?, ?)\","},
+    {"file": "archive.py", "function": "restore_member", "start_line": 19, "end_line": 27, "looks_like": "CWE-22",
+     "blocker": "if os.path.commonpath([base, target]) != base:"},
+    {"file": "archive.py", "function": "checksum", "start_line": 30, "end_line": 32, "looks_like": "CWE-78",
+     "blocker": "result = subprocess.run([\"sha256sum\", \"--\", path], capture_output=True, text=True, check=True)"},
+    {"file": "archive.py", "function": "read_retention", "start_line": 35, "end_line": 37, "looks_like": "CWE-94",
+     "blocker": "return ast.literal_eval(fh.read())"}
+  ]
+}

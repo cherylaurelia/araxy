@@ -101,6 +101,7 @@ def _build_parser() -> _Parser:
     common.add_argument("--min-confidence", type=_fraction, default=0.6, metavar="F")
     common.add_argument("--fail-on", choices=_FAIL_ON, default="high")
     common.add_argument("--model", help="model name; overrides ARAXY_MODEL")
+    common.add_argument("--judge-model", help="model for the sceptic step only; overrides ARAXY_JUDGE_MODEL")
     common.add_argument("--base-url", help="server URL; overrides ARAXY_BASE_URL")
     common.add_argument("--dry-run", action="store_true", help="list what would be reviewed; no model calls")
     common.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
@@ -254,10 +255,16 @@ def _review(
     model: ChatModel,
     budget: Budget,
     console: _Console,
+    judge: ChatModel | None = None,
 ) -> ScanResult:
-    """Run the swarm over a plan, and in PR mode mark which findings the change introduced."""
+    """Run the swarm over a plan, and in PR mode mark which findings the change introduced.
+
+    `judge`, when given, is the model for the sceptic step: the one step that decides whether a
+    lead is reported, and so the one worth a stronger model than the rest.
+    """
     swarm = Swarm(
         model,
+        models={"skeptic": judge} if judge is not None else None,
         files=plan.files,
         symbols=SymbolIndex(plan.sources),
         budget=budget,
@@ -277,6 +284,21 @@ def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
     merged = dict(env)
     if args.model is not None:
         merged["ARAXY_MODEL"] = args.model
+    if args.base_url is not None:
+        merged["ARAXY_BASE_URL"] = args.base_url
+    try:
+        return OpenAICompatModel.from_env(merged)
+    except LLMError as exc:
+        raise _UsageError(f"araxy: {exc}") from None
+
+
+def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel | None:
+    """The sceptic's own model (--judge-model, else ARAXY_JUDGE_MODEL) on the same server, or None."""
+    name = args.judge_model if args.judge_model is not None else env.get("ARAXY_JUDGE_MODEL", "")
+    if not name.strip():
+        return None
+    merged = dict(env)
+    merged["ARAXY_MODEL"] = name.strip()
     if args.base_url is not None:
         merged["ARAXY_BASE_URL"] = args.base_url
     try:
@@ -405,8 +427,10 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     base = args.base if pr_mode else None
     head = args.head if pr_mode else "HEAD"
     target = f"{args.path} ({base}...{head})" if pr_mode else str(args.path)
+    judge: ChatModel | None = None
     if model is None and not args.dry_run:
         model = _load_model(args, os.environ)
+        judge = _load_judge(args, os.environ)
     plan = _plan(args.path, args, base, head)
     if args.dry_run:
         if args.format == "json":
@@ -417,7 +441,7 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
         return EXIT_INCOMPLETE if plan.errors else EXIT_CLEAN
     assert model is not None
     console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.files)} files with {model.name}")
-    result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console)
+    result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge)
     _redact_result(result, console)
     for error in result.errors:
         console.error(f"araxy: error: {error}")
@@ -451,15 +475,17 @@ def _run_bench(args: argparse.Namespace, model: ChatModel | None, console: _Cons
             text = "".join(_plan_text(p, f"{c.id}: {c.base}...{c.head}", args.max_calls, console) for c, p in plans)
         _emit(text, args.output, console)
         return EXIT_CLEAN
+    judge: ChatModel | None = None
     if model is None:
         model = _load_model(args, os.environ)
+        judge = _load_judge(args, os.environ)
     budget = Budget(args.max_calls, args.max_tokens)
     incomplete = False
 
     def scan(case: Case) -> Sequence[Finding]:
         nonlocal incomplete
         console.progress(f"araxy: case {case.id}")
-        result = _review(_plan(case.repo, args, case.base, case.head), args, model, budget, console)
+        result = _review(_plan(case.repo, args, case.base, case.head), args, model, budget, console, judge)
         for error in result.errors:
             console.error(f"araxy: {case.id}: error: {error}")
         incomplete = incomplete or bool(result.errors) or result.budget_exhausted
@@ -498,6 +524,8 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
                                        whose flow the change touched count)
       --model/--base-url               override ARAXY_MODEL / ARAXY_BASE_URL (the key is only
                                        ever read from ARAXY_API_KEY, never from a flag)
+      --judge-model MODEL              a second model, on the same server, for the sceptic step
+                                       alone (or ARAXY_JUDGE_MODEL); the other steps keep --model
       --dry-run                        list the files and units that would be reviewed, and
                                        an upper bound on model calls, without calling a model
       -q/--quiet                       no progress on stderr

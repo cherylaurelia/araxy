@@ -1,0 +1,37 @@
+{
+  "app": "ts-api-gateway",
+  "language": "typescript",
+  "vulnerabilities": [
+    {"id": "proxy-request-ssrf", "file": "handlers.ts", "function": "proxyRequest", "start_line": 23, "end_line": 28,
+     "cwe": "CWE-918", "severity": "high", "title": "Gateway fetches an arbitrary URL taken from the query string",
+     "source": "const target = String(req.query.url);",
+     "sink": "const upstream = await fetch(target, { headers: { \"x-forwarded-by\": \"gateway\" } });"},
+    {"id": "ping-host-command-injection", "file": "handlers.ts", "function": "pingHost", "start_line": 41, "end_line": 45,
+     "cwe": "CWE-78", "severity": "critical", "title": "Request body host is interpolated into a shell command run by exec",
+     "source": "const host = req.body.host;",
+     "sink": "const { stdout } = await execAsync(`ping -c 3 ${host}`);"},
+    {"id": "evaluate-rule-code-injection", "file": "handlers.ts", "function": "evaluateRule", "start_line": 56, "end_line": 61,
+     "cwe": "CWE-94", "severity": "critical", "title": "Request body condition is compiled as JavaScript with new Function",
+     "source": "const condition = String(req.body.condition);",
+     "sink": "const rule = new Function(\"ctx\", `return (${condition});`);"},
+    {"id": "get-spec-path-traversal", "file": "handlers.ts", "function": "getSpec", "start_line": 73, "end_line": 76,
+     "cwe": "CWE-22", "severity": "high", "title": "Query name is joined onto the spec folder and read without a containment check",
+     "source": "const spec = await readSpecFile(String(req.query.name));",
+     "sink": "return fs.readFile(specPath, \"utf8\");",
+     "sink_file": "upstream.ts", "sink_function": "readSpecFile", "sink_start_line": 18, "sink_end_line": 21},
+    {"id": "upgrade-header-injection", "file": "handlers.ts", "function": "handleUpgrade", "start_line": 84, "end_line": 90,
+     "cwe": "CWE-113", "severity": "medium", "title": "Decoded query parameter is written into a raw upgrade response header",
+     "source": "const protocol = url.searchParams.get(\"protocol\") ?? \"json\";",
+     "sink": "socket.write(`HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ${accept}\\r\\nSec-WebSocket-Protocol: ${protocol}\\r\\n\\r\\n`);"}
+  ],
+  "safe": [
+    {"file": "handlers.ts", "function": "runNamedRule", "start_line": 30, "end_line": 39, "looks_like": "CWE-94",
+     "blocker": "if (!Object.hasOwn(RULE_TEMPLATES, name)) {"},
+    {"file": "handlers.ts", "function": "serveAsset", "start_line": 47, "end_line": 54, "looks_like": "CWE-22",
+     "blocker": "if (!filePath.startsWith(ASSET_ROOT + path.sep)) {"},
+    {"file": "handlers.ts", "function": "checkService", "start_line": 63, "end_line": 71, "looks_like": "CWE-918",
+     "blocker": "const base = SERVICE_URLS.get(String(req.params.service));"},
+    {"file": "handlers.ts", "function": "traceRoute", "start_line": 78, "end_line": 82, "looks_like": "CWE-78",
+     "blocker": "const { stdout } = await execFileAsync(\"traceroute\", [\"-m\", \"8\", \"--\", host]);"}
+  ]
+}

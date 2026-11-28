@@ -1,0 +1,37 @@
+{
+  "app": "go-fileserver",
+  "language": "go",
+  "vulnerabilities": [
+    {"id": "download-path-traversal", "file": "main.go", "function": "handleDownload", "start_line": 23, "end_line": 26,
+     "cwe": "CWE-22", "severity": "high", "title": "Download joins the raw file query parameter onto the storage root, so relative segments escape it",
+     "source": "name := r.URL.Query().Get(\"file\")",
+     "sink": "http.ServeFile(w, r, filepath.Join(storageRoot, name))"},
+    {"id": "thumbnail-command-injection", "file": "main.go", "function": "handleThumbnail", "start_line": 36, "end_line": 45,
+     "cwe": "CWE-78", "severity": "critical", "title": "Thumbnail builds a shell command string from the file query parameter and runs it with sh -c",
+     "source": "name := filepath.Clean(\"/\" + r.URL.Query().Get(\"file\"))",
+     "sink": "out, err := exec.Command(\"sh\", \"-c\", \"convert \"+filepath.Join(storageRoot, name)+\" -resize 128x128 png:-\").Output()"},
+    {"id": "owner-sql-injection", "file": "main.go", "function": "handleOwner", "start_line": 84, "end_line": 92,
+     "cwe": "CWE-89", "severity": "critical", "title": "Owner lookup concatenates the name query parameter into a SQL string in a helper",
+     "source": "name := r.URL.Query().Get(\"name\")",
+     "sink_file": "store.go", "sink_function": "lookupOwner", "sink_start_line": 6, "sink_end_line": 10,
+     "sink": "err := db.QueryRow(\"SELECT owner FROM files WHERE name = '\" + name + \"'\").Scan(&owner)"},
+    {"id": "continue-open-redirect", "file": "main.go", "function": "handleContinue", "start_line": 94, "end_line": 100,
+     "cwe": "CWE-601", "severity": "medium", "title": "Continue redirects to the next query parameter without checking the destination",
+     "source": "next := r.URL.Query().Get(\"next\")",
+     "sink": "http.Redirect(w, r, next, http.StatusFound)"},
+    {"id": "import-ssrf", "file": "main.go", "function": "handleImport", "start_line": 57, "end_line": 73,
+     "cwe": "CWE-918", "severity": "high", "title": "Import fetches any URL given in the url form field from the server",
+     "source": "src := r.FormValue(\"url\")",
+     "sink": "resp, err := http.Get(src)"}
+  ],
+  "safe": [
+    {"file": "main.go", "function": "handlePreview", "start_line": 75, "end_line": 78, "looks_like": "CWE-22",
+     "blocker": "name := filepath.Clean(\"/\" + r.URL.Query().Get(\"file\"))"},
+    {"file": "main.go", "function": "handleChecksum", "start_line": 102, "end_line": 110, "looks_like": "CWE-78",
+     "blocker": "out, err := exec.Command(\"sha256sum\", \"--\", filepath.Join(storageRoot, name)).Output()"},
+    {"file": "main.go", "function": "handleStats", "start_line": 47, "end_line": 55, "looks_like": "CWE-89",
+     "blocker": "err := db.QueryRow(\"SELECT COUNT(*) FROM files WHERE ext = ?\", r.URL.Query().Get(\"ext\")).Scan(&n)"},
+    {"file": "main.go", "function": "handleLogout", "start_line": 28, "end_line": 34, "looks_like": "CWE-601",
+     "blocker": "target, ok := landingPages[r.URL.Query().Get(\"to\")]"}
+  ]
+}

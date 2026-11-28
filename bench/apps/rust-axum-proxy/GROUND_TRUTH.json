@@ -1,0 +1,37 @@
+{
+  "app": "rust-axum-proxy",
+  "language": "rust",
+  "vulnerabilities": [
+    {"id": "ssrf-fetch-upstream", "file": "src/main.rs", "function": "fetch", "start_line": 42, "end_line": 49,
+     "cwe": "CWE-918", "severity": "high", "title": "Query parameter url is fetched server-side without any host restriction",
+     "source": "let target = q.get(\"url\").ok_or(StatusCode::BAD_REQUEST)?;",
+     "sink": "client.get(url).send().await?.error_for_status()?.bytes().await",
+     "sink_file": "src/cache.rs", "sink_function": "fetch_remote", "sink_start_line": 9, "sink_end_line": 11},
+    {"id": "cmdi-purge-shell", "file": "src/cache.rs", "function": "purge", "start_line": 23, "end_line": 30,
+     "cwe": "CWE-78", "severity": "critical", "title": "Query parameter key is interpolated into a sh -c command string",
+     "source": "let key = q.get(\"key\").cloned().unwrap_or_default();",
+     "sink": "match tokio::process::Command::new(\"sh\").arg(\"-c\").arg(&cmd).status().await {"},
+    {"id": "path-traversal-raw-object", "file": "src/cache.rs", "function": "raw_object", "start_line": 54, "end_line": 58,
+     "cwe": "CWE-22", "severity": "high", "title": "Query parameter path is joined onto the cache root and read with no containment check",
+     "source": "let rel = q.get(\"path\").ok_or(StatusCode::BAD_REQUEST)?;",
+     "sink": "tokio::fs::read(&path).await.map_err(|_| StatusCode::NOT_FOUND)"},
+    {"id": "sqli-host-stats", "file": "src/main.rs", "function": "host_stats", "start_line": 51, "end_line": 60,
+     "cwe": "CWE-89", "severity": "high", "title": "Query parameter host is formatted into a SQL string and executed",
+     "source": "let host = q.get(\"host\").ok_or(StatusCode::BAD_REQUEST)?;",
+     "sink": "let rows: Vec<(String, i64)> = sqlx::query_as(&sql).fetch_all(&state.db).await"},
+    {"id": "open-redirect-bounce", "file": "src/cache.rs", "function": "bounce", "start_line": 49, "end_line": 52,
+     "cwe": "CWE-601", "severity": "medium", "title": "Query parameter next is used as the redirect target unchecked",
+     "source": "let next = q.get(\"next\").map(String::as_str).unwrap_or(\"/\");",
+     "sink": "Redirect::to(next)"}
+  ],
+  "safe": [
+    {"file": "src/cache.rs", "function": "read_entry", "start_line": 13, "end_line": 21, "looks_like": "CWE-22",
+     "blocker": "if !full.starts_with(&root) {"},
+    {"file": "src/cache.rs", "function": "entry_hits", "start_line": 36, "end_line": 47, "looks_like": "CWE-89",
+     "blocker": ".bind(key)"},
+    {"file": "src/main.rs", "function": "mirror_redirect", "start_line": 62, "end_line": 70, "looks_like": "CWE-601",
+     "blocker": "Ok(u) if u.scheme() == \"https\" && u.host_str().is_some_and(|h| MIRRORS.contains(&h)) => {"},
+    {"file": "src/main.rs", "function": "zone_usage", "start_line": 72, "end_line": 81, "looks_like": "CWE-78",
+     "blocker": "let dir = match q.get(\"zone\").map(String::as_str) {"}
+  ]
+}

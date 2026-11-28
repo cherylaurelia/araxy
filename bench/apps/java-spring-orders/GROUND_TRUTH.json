@@ -1,0 +1,37 @@
+{
+  "app": "java-spring-orders",
+  "language": "java",
+  "vulnerabilities": [
+    {"id": "customer-search-sqli", "file": "OrderController.java", "function": "search", "start_line": 34, "end_line": 37,
+     "cwe": "CWE-89", "severity": "critical", "title": "Customer search parameter concatenated into SQL LIKE clause in repository",
+     "source": "public List<Map<String, Object>> search(@RequestParam(\"customer\") String customer) {",
+     "sink": "return jdbc.queryForList(sql);",
+     "sink_file": "OrderRepository.java", "sink_function": "searchByCustomer", "sink_start_line": 30, "sink_end_line": 34},
+    {"id": "report-month-cmdi", "file": "OrderController.java", "function": "exportReport", "start_line": 48, "end_line": 52,
+     "cwe": "CWE-78", "severity": "critical", "title": "Month parameter concatenated into a sh -c command line",
+     "source": "public String exportReport(@RequestParam(\"month\") String month) throws Exception {",
+     "sink": "Process process = new ProcessBuilder(\"sh\", \"-c\", \"/opt/orders/bin/monthly-report \" + month).start();"},
+    {"id": "invoice-path-traversal", "file": "OrderController.java", "function": "invoice", "start_line": 74, "end_line": 78,
+     "cwe": "CWE-22", "severity": "high", "title": "Invoice file name resolved against invoice folder without containment check",
+     "source": "public byte[] invoice(@RequestParam(\"file\") String fileName) throws Exception {",
+     "sink": "return Files.readAllBytes(file);"},
+    {"id": "order-import-xxe", "file": "OrderController.java", "function": "importOrders", "start_line": 85, "end_line": 90,
+     "cwe": "CWE-611", "severity": "high", "title": "Request body XML parsed with default DocumentBuilderFactory (DTDs and external entities enabled)",
+     "source": "public int importOrders(@RequestBody String xml) throws Exception {",
+     "sink": ".parse(new InputSource(new StringReader(xml)));"},
+    {"id": "cart-restore-deserialization", "file": "OrderController.java", "function": "restoreCart", "start_line": 62, "end_line": 67,
+     "cwe": "CWE-502", "severity": "critical", "title": "Request body bytes deserialised with ObjectInputStream.readObject",
+     "source": "public Object restoreCart(@RequestBody byte[] data) throws Exception {",
+     "sink": "return in.readObject();"}
+  ],
+  "safe": [
+    {"file": "OrderRepository.java", "function": "findByStatus", "start_line": 19, "end_line": 22, "looks_like": "CWE-89",
+     "blocker": "\"SELECT id, customer, total, status FROM orders WHERE status = ? ORDER BY id DESC\", status);"},
+    {"file": "OrderController.java", "function": "packingSlip", "start_line": 39, "end_line": 46, "looks_like": "CWE-22",
+     "blocker": "if (!file.startsWith(SLIP_DIR)) {"},
+    {"file": "OrderController.java", "function": "manifestCarrier", "start_line": 54, "end_line": 60, "looks_like": "CWE-611",
+     "blocker": "factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true);"},
+    {"file": "OrderController.java", "function": "printLabel", "start_line": 92, "end_line": 100, "looks_like": "CWE-78",
+     "blocker": "if (!PRINTERS.contains(printer)) {"}
+  ]
+}

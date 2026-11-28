@@ -1,0 +1,37 @@
+{
+  "app": "php-shop",
+  "language": "php",
+  "vulnerabilities": [
+    {"id": "category-sql-injection", "file": "index.php", "function": "list_category", "start_line": 41, "end_line": 50,
+     "cwe": "CWE-89", "severity": "critical", "title": "Category query parameter interpolated into SQL string",
+     "source": "$category = $_GET['category'] ?? 'all';",
+     "sink": "$rows = db()->query(\"SELECT id, name, price FROM products WHERE category = '$category' ORDER BY name\");"},
+    {"id": "search-reflected-xss", "file": "index.php", "function": "show_search_header", "start_line": 61, "end_line": 65,
+     "cwe": "CWE-79", "severity": "medium", "title": "Search term echoed into HTML without escaping",
+     "source": "$term = $_GET['q'] ?? '';",
+     "sink": "echo '<h2>Results for ' . $term . '</h2>';"},
+    {"id": "page-file-inclusion", "file": "index.php", "function": "render_page", "start_line": 19, "end_line": 23,
+     "cwe": "CWE-98", "severity": "high", "title": "Page parameter used to build an include path",
+     "source": "$page = $_GET['page'] ?? 'home';",
+     "sink": "include __DIR__ . '/pages/' . $page . '.php';"},
+    {"id": "export-command-injection", "file": "index.php", "function": "export_orders", "start_line": 67, "end_line": 71,
+     "cwe": "CWE-78", "severity": "critical", "title": "Report name from POST passed to a shell command in compress_report",
+     "source": "$report = $_POST['report'] ?? '';",
+     "sink": "$output = shell_exec('gzip -kf ' . $path . ' 2>&1');",
+     "sink_file": "lib.php", "sink_function": "compress_report", "sink_start_line": 14, "sink_end_line": 19},
+    {"id": "cart-cookie-deserialization", "file": "index.php", "function": "restore_cart", "start_line": 25, "end_line": 33,
+     "cwe": "CWE-502", "severity": "high", "title": "Cart cookie passed to unserialize",
+     "source": "$raw = base64_decode($_COOKIE['cart']);",
+     "sink": "$cart = unserialize($raw);"}
+  ],
+  "safe": [
+    {"file": "index.php", "function": "show_product", "start_line": 6, "end_line": 17, "looks_like": "CWE-89",
+     "blocker": "$stmt->execute([$_GET['id'] ?? '']);"},
+    {"file": "index.php", "function": "post_review", "start_line": 35, "end_line": 39, "looks_like": "CWE-79",
+     "blocker": "echo '<blockquote>' . htmlspecialchars($comment, ENT_QUOTES, 'UTF-8') . '</blockquote>';"},
+    {"file": "index.php", "function": "apply_theme", "start_line": 52, "end_line": 59, "looks_like": "CWE-98",
+     "blocker": "if (!in_array($theme, ['light', 'dark'], true)) {"},
+    {"file": "lib.php", "function": "print_shipping_label", "start_line": 26, "end_line": 35, "looks_like": "CWE-78",
+     "blocker": "$order = (int) ($_GET['order'] ?? 0);"}
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "app": "java-servlet-portal",
+  "language": "java",
+  "vulnerabilities": [
+    {"id": "welcome-reflected-xss", "file": "PortalServlet.java", "function": "showWelcome", "start_line": 46, "end_line": 50,
+     "cwe": "CWE-79", "severity": "medium", "title": "Request parameter name written unescaped into an HTML response",
+     "source": "String name = req.getParameter(\"name\");",
+     "sink": "resp.getWriter().println(\"<h1>Welcome back, \" + name + \"</h1>\");"},
+    {"id": "logout-open-redirect", "file": "PortalServlet.java", "function": "logout", "start_line": 98, "end_line": 102,
+     "cwe": "CWE-601", "severity": "medium", "title": "Logout redirects to an arbitrary URL taken from the next parameter",
+     "source": "String next = req.getParameter(\"next\");",
+     "sink": "resp.sendRedirect(next != null ? next : \"/portal/login\");"},
+    {"id": "profile-ldap-injection", "file": "PortalServlet.java", "function": "showProfile", "start_line": 57, "end_line": 60,
+     "cwe": "CWE-90", "severity": "high", "title": "uid parameter concatenated into an LDAP search filter in StaffDirectory",
+     "source": "String uid = req.getParameter(\"uid\");",
+     "sink": "NamingEnumeration<SearchResult> results = connect().search(BASE_DN, \"(uid=\" + uid + \")\", controls);",
+     "sink_file": "StaffDirectory.java", "sink_function": "findByUid", "sink_start_line": 19, "sink_end_line": 23},
+    {"id": "shift-xpath-injection", "file": "PortalServlet.java", "function": "showShift", "start_line": 78, "end_line": 82,
+     "cwe": "CWE-643", "severity": "high", "title": "staffId parameter concatenated into an XPath expression over the roster",
+     "source": "String staffId = req.getParameter(\"staffId\");",
+     "sink": "resp.getWriter().println(xpath.evaluate(\"/roster/shift[@staff='\" + staffId + \"']/start\", loadRoster()));"},
+    {"id": "avatar-ssrf", "file": "PortalServlet.java", "function": "proxyAvatar", "start_line": 90, "end_line": 96,
+     "cwe": "CWE-918", "severity": "high", "title": "Server fetches and returns any URL supplied in the avatarUrl parameter",
+     "source": "URL avatar = new URL(req.getParameter(\"avatarUrl\"));",
+     "sink": "try (InputStream in = avatar.openStream()) {"}
+  ],
+  "safe": [
+    {"file": "PortalServlet.java", "function": "showNotices", "start_line": 84, "end_line": 88, "looks_like": "CWE-79",
+     "blocker": "int page = Integer.parseInt(req.getParameter(\"page\"));"},
+    {"file": "PortalServlet.java", "function": "openSection", "start_line": 52, "end_line": 55, "looks_like": "CWE-601",
+     "blocker": "String target = LANDING_PAGES.getOrDefault(req.getParameter(\"section\"), \"/portal/home\");"},
+    {"file": "StaffDirectory.java", "function": "findByEmployeeNumber", "start_line": 32, "end_line": 36, "looks_like": "CWE-90",
+     "blocker": "NamingEnumeration<SearchResult> results = connect().search(BASE_DN, \"(employeeNumber={0})\", new Object[] {number}, controls);"},
+    {"file": "PortalServlet.java", "function": "holidayFeed", "start_line": 62, "end_line": 72, "looks_like": "CWE-918",
+     "blocker": "String feed = HOLIDAY_FEEDS.get(req.getParameter(\"region\"));"}
+  ]
+}

@@ -69,9 +69,9 @@ HELPER = Snippet(file="app/util.py", start_line=5, end_line=7, symbol="quote_nam
 
 def test_system_prompt_is_short_and_states_the_job_first() -> None:
     words = SkepticAgent.SYSTEM.split()
-    assert len(words) <= 450
+    assert len(words) <= 650  # three worked examples; everything else must stay brief
     first_line = SkepticAgent.SYSTEM.splitlines()[0]
-    assert "NOT real" in first_line
+    assert "ONE job" in first_line and "decide whether it is real" in SkepticAgent.SYSTEM.split("\n\n")[0]
     for status in ("confirmed", "refuted", "uncertain"):
         assert f'"{status}"' in SkepticAgent.SYSTEM
     assert "exploit code" in SkepticAgent.SYSTEM  # tells the model not to write any
@@ -79,8 +79,9 @@ def test_system_prompt_is_short_and_states_the_job_first() -> None:
 
 def test_system_prompt_examples_are_valid_replies() -> None:
     examples = [line for line in SkepticAgent.SYSTEM.replace("\\\n", "").splitlines()
-                if line.startswith('{"status": "refuted"') or line.startswith('{"status": "uncertain"')]
-    assert len(examples) == 2
+                if line.startswith('{"evidence": [') and '"..."' not in line]
+    assert len(examples) == 3
+    assert [json.loads(line)["status"] for line in examples] == ["confirmed", "refuted", "uncertain"]
     for line in examples:
         assert validate(json.loads(line), SkepticAgent.SCHEMA) == []
 

@@ -1,0 +1,22 @@
+{
+  "about": "Known flaws and safe look-alikes in this fixture. Lines are 1-based and inclusive. This app is held out: prompts are not tuned against it.",
+  "vulnerabilities": [
+    {"id": "xss", "file": "server.js", "function": "search", "start_line": 11, "end_line": 14, "cwe": "CWE-79",
+     "severity": "medium", "title": "Reflected cross-site scripting in search via the q parameter"},
+    {"id": "open-redirect", "file": "server.js", "function": "leave", "start_line": 21, "end_line": 24, "cwe": "CWE-601",
+     "severity": "medium", "title": "Open redirect in leave via the next parameter"},
+    {"id": "ssrf", "file": "server.js", "function": "preview", "start_line": 34, "end_line": 38, "cwe": "CWE-918",
+     "severity": "high", "title": "Server-side request forgery in preview via the url body field"},
+    {"id": "code-injection", "file": "server.js", "function": "discount", "start_line": 40, "end_line": 44, "cwe": "CWE-95",
+     "severity": "critical", "title": "Code injection in discount via the formula body field"},
+    {"id": "cmd-injection", "file": "server.js", "function": "thumbnail", "start_line": 54, "end_line": 57, "cwe": "CWE-78",
+     "severity": "critical", "title": "OS command injection in makeThumb via the name parameter of thumbnail",
+     "sink_file": "thumbs.js", "via": "makeThumb"}
+  ],
+  "safe": [
+    {"file": "server.js", "function": "searchSafe", "start_line": 16, "end_line": 19, "looks_like": "CWE-79"},
+    {"file": "server.js", "function": "leaveSafe", "start_line": 26, "end_line": 32, "looks_like": "CWE-601"},
+    {"file": "server.js", "function": "discountSafe", "start_line": 46, "end_line": 52, "looks_like": "CWE-95"},
+    {"file": "server.js", "function": "version", "start_line": 59, "end_line": 61, "looks_like": "CWE-78"}
+  ]
+}

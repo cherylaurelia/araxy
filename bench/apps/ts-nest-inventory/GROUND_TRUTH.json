@@ -1,0 +1,37 @@
+{
+  "app": "ts-nest-inventory",
+  "language": "typescript",
+  "vulnerabilities": [
+    {"id": "sqli-item-name-search", "file": "inventory.controller.ts", "function": "search", "start_line": 21, "end_line": 23,
+     "cwe": "CWE-89", "severity": "critical", "title": "Search query parameter interpolated into SQL text in InventoryService.findByName",
+     "source": "search(@Query('q') q: string) {",
+     "sink_file": "inventory.service.ts", "sink_function": "findByName", "sink_start_line": 19, "sink_end_line": 23,
+     "sink": "const result = await this.db.query(sql);"},
+    {"id": "nosql-stock-query-filter", "file": "inventory.controller.ts", "function": "findStock", "start_line": 36, "end_line": 38,
+     "cwe": "CWE-943", "severity": "high", "title": "Request body used directly as a MongoDB find filter",
+     "source": "async findStock(@Body() criteria: Record<string, unknown>) {",
+     "sink": "return this.mongo.collection('stock').find(criteria).limit(100).toArray();"},
+    {"id": "path-traversal-label-download", "file": "inventory.controller.ts", "function": "downloadLabel", "start_line": 47, "end_line": 51,
+     "cwe": "CWE-22", "severity": "high", "title": "Route parameter joined onto label directory and streamed without containment check",
+     "source": "downloadLabel(@Param('file') file: string, @Res() res: Response) {",
+     "sink": "createReadStream(labelPath).pipe(res);"},
+    {"id": "xss-note-preview", "file": "inventory.controller.ts", "function": "renderNote", "start_line": 60, "end_line": 62,
+     "cwe": "CWE-79", "severity": "medium", "title": "Query parameter embedded unescaped in an HTML response",
+     "source": "renderNote(@Query('text') text: string) {",
+     "sink": "return `<html><body><h2>Note preview</h2><p>${text}</p></body></html>`;"},
+    {"id": "open-redirect-return", "file": "inventory.controller.ts", "function": "goBack", "start_line": 71, "end_line": 73,
+     "cwe": "CWE-601", "severity": "medium", "title": "Redirect target taken from query parameter without validation",
+     "source": "goBack(@Query('next') next: string, @Res() res: Response) {",
+     "sink": "res.redirect(next || '/inventory');"}
+  ],
+  "safe": [
+    {"file": "inventory.controller.ts", "function": "getManifest", "start_line": 26, "end_line": 33, "looks_like": "CWE-22",
+     "blocker": "if (!target.startsWith(MANIFEST_DIR + sep)) {"},
+    {"file": "inventory.controller.ts", "function": "stockBySku", "start_line": 65, "end_line": 68, "looks_like": "CWE-943",
+     "blocker": "const filter = { sku: String(body.sku), warehouse: String(body.warehouse ?? 'main') };"},
+    {"file": "inventory.controller.ts", "function": "summary", "start_line": 77, "end_line": 80, "looks_like": "CWE-79",
+     "blocker": "const heading = escapeHtml(title ?? 'Inventory');"},
+    {"file": "inventory.service.ts", "function": "listSorted", "start_line": 30, "end_line": 35, "looks_like": "CWE-89",
+     "blocker": "const column = SORT_COLUMNS.includes(sortBy) ? sortBy : 'sku';"}
+  ]
+}

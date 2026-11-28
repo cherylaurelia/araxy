@@ -350,6 +350,9 @@ def validate(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     return errors
 
 
+_RETRY_HEAT = 0.4  # temperature added per retry
+
+
 def _feedback(user: str, problem: str, reply: str) -> str:
     """The user message for a retry: the original request, what went wrong and the bad reply."""
     if len(reply) > _FEEDBACK_REPLY_CHARS:
@@ -375,7 +378,8 @@ def ask_json(
     """Ask `model` and return a dict that satisfies `schema`.
 
     Before each call: `budget.reserve()` if a budget is given (let BudgetExceeded propagate).
-    After each call: `budget.charge(completion)`. Calls use json_mode=True, temperature 0.
+    After each call: `budget.charge(completion)`. Calls use json_mode=True; the first is at
+    temperature 0 and each retry a little higher, to get out of a repetition loop.
     The reply may hold several JSON values (quoted code, an example, the answer): the one object
     that satisfies the schema is returned; if several different ones do, the reply is ambiguous
     and counts as a failure, so JSON quoted from the code under review cannot stand in for the
@@ -388,11 +392,13 @@ def ask_json(
     attempts = 1 + max(0, retries)
     prompt = user
     last_error: Exception | None = None
-    for _ in range(attempts):
+    for attempt in range(attempts):
         if budget is not None:
             budget.reserve()
+        # A model that fell into a loop at temperature 0 falls into the same one when asked
+        # again, so each retry samples a little more freely.
         completion = model.complete(
-            system, prompt, json_mode=True, max_tokens=max_tokens, temperature=0.0
+            system, prompt, json_mode=True, max_tokens=max_tokens, temperature=min(_RETRY_HEAT * attempt, 1.0)
         )
         if budget is not None:
             budget.charge(completion)

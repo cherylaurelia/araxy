@@ -84,9 +84,20 @@ Notes on the flow:
   `dropped_evidence`).
 - `Swarm` can be given a different `ChatModel` per step through `models` (keys `surface`,
   `tracer`, `hypothesis`, `skeptic`, `reporter`), for example a stronger model for the sceptic.
-  The CLI does not expose this yet.
-- One failing unit does not stop a scan: an `LLMError` is recorded in `ScanResult.errors` as
-  `"<unit id>: <message>"`. `BudgetExceeded` stops new work and sets `budget_exhausted`.
+  The CLI exposes this for the sceptic only (`--judge-model`, `ARAXY_JUDGE_MODEL`).
+- The sceptic is told which function the claim is about (`chunker.enclosing_definition` of the
+  entry line and the sink line). Evidence it quotes from another function of the same unit is
+  dropped; a ruling that rests only on such lines is sent back once with that explanation, and
+  counts as `uncertain` if the second answer does the same. A small model shown several
+  look-alike functions otherwise "refutes" a real flaw with the safe function next door.
+- A unit's entry points are followed side by side on a second thread pool and merged in
+  entry-point order. Every model call passes one shared gate, so `concurrency` is the number of
+  calls in flight, however many units and leads are open.
+- A step that gets no usable answer loses that one lead, not the unit or the scan: the
+  `LLMError` is recorded in `ScanResult.errors` as `"<unit id>: <where>: <message>"`.
+  `BudgetExceeded` stops new work and sets `budget_exhausted`.
+- `ask_json` retries a malformed reply up to twice, at a slightly higher temperature each time: a
+  model that loops at temperature 0 loops again when asked the same way.
 - Output is deterministic regardless of thread timing, because `dedupe` ranks by severity,
   confidence, file and line before ids are assigned.
 - `bench` loads cases with `load_cases`, shows the scanner only each case's change

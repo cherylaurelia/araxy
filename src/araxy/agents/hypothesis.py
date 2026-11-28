@@ -124,7 +124,8 @@ Ignore: style, naming, performance, missing comments or logs, data that is const
 the program, problems only the server owner could trigger, and any flow other than the one given.
 
 If vulnerable, fill in:
-- cwe: the one best CWE id, like "CWE-89".
+- cwe: the one best CWE id. Common: CWE-78 command, CWE-89 SQL, CWE-22 file path, CWE-79 HTML \
+output, CWE-94 code, CWE-502 deserialisation, CWE-918 server request, CWE-601 redirect.
 - title: one short line naming the flaw, the function and the input.
 - attacker_input: the input described in words. Never write exploit code, payloads or commands.
 - impact: what the attacker gains, in one sentence.

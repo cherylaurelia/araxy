@@ -1,0 +1,37 @@
+{
+  "app": "csharp-aspnet-hr",
+  "language": "csharp",
+  "vulnerabilities": [
+    {"id": "headcount-sqli", "file": "EmployeesController.cs", "function": "CountByDepartment", "start_line": 16, "end_line": 22,
+     "cwe": "CWE-89", "severity": "critical", "title": "Department query parameter concatenated into SQL text",
+     "source": "public IActionResult CountByDepartment([FromQuery] string department)",
+     "sink": "using var cmd = new SqlCommand(\"SELECT COUNT(*) FROM Employees WHERE Department = '\" + department + \"'\", conn);"},
+    {"id": "signin-open-redirect", "file": "EmployeesController.cs", "function": "CompleteSignIn", "start_line": 51, "end_line": 55,
+     "cwe": "CWE-601", "severity": "medium", "title": "Unvalidated next query parameter passed to Redirect",
+     "source": "public IActionResult CompleteSignIn([FromQuery] string next)",
+     "sink": "return Redirect(next);"},
+    {"id": "archive-command-injection", "file": "DocumentsController.cs", "function": "ExportArchive", "start_line": 26, "end_line": 31,
+     "cwe": "CWE-78", "severity": "critical", "title": "Form field employeeId concatenated into a /bin/sh -c command line",
+     "source": "public IActionResult ExportArchive([FromForm] string employeeId)",
+     "sink": "using var proc = Process.Start(\"/bin/sh\", \"-c \\\"tar -czf /srv/hr/exports/\" + employeeId + \".tgz /srv/hr/records/\" + employeeId + \"\\\"\")!;"},
+    {"id": "profile-import-xxe", "file": "DocumentsController.cs", "function": "ImportProfile", "start_line": 34, "end_line": 41,
+     "cwe": "CWE-611", "severity": "high", "title": "Uploaded XML parsed with DTD processing and a URL resolver enabled",
+     "source": "using var reader = XmlReader.Create(upload.OpenReadStream(), settings);",
+     "sink": "doc.Load(reader);"},
+    {"id": "document-download-path-traversal", "file": "DocumentsController.cs", "function": "Download", "start_line": 44, "end_line": 48,
+     "cwe": "CWE-22", "severity": "high", "title": "Query parameter name joined to the document root and read without containment check",
+     "source": "public IActionResult Download([FromQuery] string name)",
+     "sink_file": "HrStorage.cs", "sink_function": "ReadDocument", "sink_start_line": 13, "sink_end_line": 17,
+     "sink": "return File.ReadAllBytes(path);"}
+  ],
+  "safe": [
+    {"file": "EmployeesController.cs", "function": "ReturnToPortal", "start_line": 25, "end_line": 32, "looks_like": "CWE-601",
+     "blocker": "if (!Url.IsLocalUrl(returnUrl))"},
+    {"file": "EmployeesController.cs", "function": "FindByName", "start_line": 41, "end_line": 48, "looks_like": "CWE-89",
+     "blocker": "cmd.Parameters.AddWithValue(\"@lastName\", lastName);"},
+    {"file": "DocumentsController.cs", "function": "GetPolicy", "start_line": 15, "end_line": 23, "looks_like": "CWE-22",
+     "blocker": "if (!fullPath.StartsWith(PolicyRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))"},
+    {"file": "DocumentsController.cs", "function": "GenerateLetter", "start_line": 51, "end_line": 61, "looks_like": "CWE-78",
+     "blocker": "psi.ArgumentList.Add(recipient);"}
+  ]
+}

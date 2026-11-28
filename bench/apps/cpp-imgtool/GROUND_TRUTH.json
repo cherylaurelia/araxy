@@ -1,0 +1,37 @@
+{
+  "app": "cpp-imgtool",
+  "language": "C++",
+  "vulnerabilities": [
+    {"id": "pixel-buffer-size-overflow", "file": "image.cpp", "function": "load_pixels", "start_line": 17, "end_line": 28,
+     "cwe": "CWE-190", "severity": "high", "title": "32-bit width*4*height from the file header wraps, undersized pixel buffer is then filled row by row",
+     "source": "if (fread(dims, sizeof(uint32_t), 2, f) != 2) return nullptr;",
+     "sink": "uint8_t* pixels = new uint8_t[row_bytes * height];"},
+    {"id": "text-chunk-length-overflow", "file": "image.cpp", "function": "read_text_chunk", "start_line": 56, "end_line": 62,
+     "cwe": "CWE-787", "severity": "high", "title": "16-bit chunk length from the file is used to fread into a 256-byte stack buffer",
+     "source": "if (fread(&len, sizeof(len), 1, f) != 1) return \"\";",
+     "sink": "size_t got = fread(text, 1, len, f);"},
+    {"id": "background-palette-index-oob", "file": "image.cpp", "function": "read_background", "start_line": 44, "end_line": 48,
+     "cwe": "CWE-125", "severity": "medium", "title": "Palette index from the file is used to read the 8-entry palette without a bounds check",
+     "source": "if (fread(&index, sizeof(index), 1, f) != 1) return 0;",
+     "sink": "return kPalette[index];"},
+    {"id": "filter-command-injection", "file": "main.cpp", "function": "main", "start_line": 14, "end_line": 44,
+     "cwe": "CWE-78", "severity": "critical", "title": "Filter name from argv is concatenated into a shell command run by system()",
+     "source": "std::string filter = argv[3];",
+     "sink": "return std::system(cmd.c_str());",
+     "sink_file": "image.cpp", "sink_function": "apply_filter", "sink_start_line": 39, "sink_end_line": 42},
+    {"id": "description-format-string", "file": "main.cpp", "function": "print_description", "start_line": 8, "end_line": 12,
+     "cwe": "CWE-134", "severity": "high", "title": "Description line read from the file is passed to printf as the format string",
+     "source": "if (!fgets(desc, sizeof(desc), f)) return;",
+     "sink": "std::printf(desc);"}
+  ],
+  "safe": [
+    {"file": "image.cpp", "function": "read_tag", "start_line": 30, "end_line": 37, "looks_like": "CWE-787",
+     "blocker": "if (len >= sizeof(tag)) return \"\";"},
+    {"file": "image.cpp", "function": "read_transparent_color", "start_line": 76, "end_line": 81, "looks_like": "CWE-125",
+     "blocker": "if (index >= kPaletteSize) return 0;"},
+    {"file": "image.cpp", "function": "print_author", "start_line": 50, "end_line": 54, "looks_like": "CWE-134",
+     "blocker": "std::printf(\"author: %s\", author);"},
+    {"file": "image.cpp", "function": "send_to_printer", "start_line": 64, "end_line": 74, "looks_like": "CWE-78",
+     "blocker": "execlp(\"lpr\", \"lpr\", \"--\", path.c_str(), static_cast<char*>(nullptr));"}
+  ]
+}
