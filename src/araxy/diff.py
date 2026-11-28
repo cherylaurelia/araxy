@@ -66,7 +66,9 @@ def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return merged
 
 
-def parse_unified_diff(text: str, *, around_deletions: bool = False) -> ChangedLines:
+def parse_unified_diff(
+    text: str, *, around_deletions: bool = False, removed: dict[str, list[tuple[int, str]]] | None = None
+) -> ChangedLines:
     """Read a unified diff (`git diff` output) into ChangedLines.
 
     Count only "+" lines, by their line number in the new file. Handle: several files; several
@@ -76,6 +78,9 @@ def parse_unified_diff(text: str, *, around_deletions: bool = False) -> ChangedL
     set: then the new-file lines just before and just after each run of removed lines that got
     no replacement are counted too. Use that form to choose what to review, because deleting a
     validation check changes the code around the gap without adding a line.
+
+    `removed`, when given, is filled with path -> (line, text) for every deleted line: its text,
+    and the number of the new-file line it stood before.
     """
     raw: dict[str, list[tuple[int, int]]] = {}
     current: str | None = None  # new path of the file being read; None while skipping it
@@ -114,6 +119,8 @@ def parse_unified_diff(text: str, *, around_deletions: bool = False) -> ChangedL
             if tag == "-" and old_left > 0:
                 gap = new_no
                 old_left -= 1
+                if removed is not None and current is not None:
+                    removed.setdefault(current, []).append((new_no, line[1:]))
                 continue
             close_gap()
             if tag in (" ", "") and old_left > 0 and new_left > 0:

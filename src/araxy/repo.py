@@ -102,6 +102,7 @@ def iter_source_files(
     max_bytes: int = 400_000,
     force: Collection[str] = (),
     skipped: dict[str, str] | None = None,
+    also: Collection[str] = (),
 ) -> Iterator[SourceFile]:
     """Yield the reviewable source files under `root`, in sorted path order.
 
@@ -119,6 +120,9 @@ def iter_source_files(
     - `force` names paths that are reviewed even if they look vendored or generated. PR mode
       passes the files a change touched: whoever wrote the change also chose its file names and
       header comments, so those must not be able to switch the review off.
+    - `also` names paths that are yielded even when their kind is unknown (language "text"),
+      lock files excepted. The bug review passes the changed files: a wrong translation or a bad
+      config value is a defect too.
     - `skipped`, when given, is filled with path -> reason for every file of a known language
       that was listed but not yielded, other than by `include` / `exclude`.
     - Paths in the result are repo-relative with forward slashes. Decode as UTF-8, errors="replace".
@@ -127,6 +131,7 @@ def iter_source_files(
     listed = _git_files(scope.root)
     candidates = listed if listed is not None else _walk_files(scope.root)
     forced = set(force)
+    any_language = set(also)
 
     def skip(rel: str, reason: str) -> None:
         if skipped is not None:
@@ -136,6 +141,8 @@ def iter_source_files(
         if os.sep != "/":
             rel = rel.replace(os.sep, "/")
         language = detect_language(rel)
+        if language is None and rel in any_language and PurePosixPath(rel).name.lower() not in _LOCK_FILES:
+            language = "text"  # a changed file of a kind Araxy has no boundaries for: fixed windows
         if language is None or not _selected(rel, include, exclude):
             continue
         if rel not in forced and _is_vendored(rel):

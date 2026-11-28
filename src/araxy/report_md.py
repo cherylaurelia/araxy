@@ -92,7 +92,7 @@ def _finding_section(f: Finding, pr_mode: bool) -> list[str]:
         location += f"-{f.end_line}"
     meta = [
         f"**Severity:** {_plain(str(f.severity))}",
-        f"**CWE:** {_plain(f.cwe) or 'unclassified'}",
+        f"**Kind:** {_plain(f.category)}" if getattr(f, "category", "") else f"**CWE:** {_plain(f.cwe) or 'unclassified'}",
         f"**Confidence:** {_percent(f.confidence)}",
         f"**Location:** {_plain(location)}",
     ]

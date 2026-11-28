@@ -351,6 +351,7 @@ def validate(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
 
 
 _RETRY_HEAT = 0.4  # temperature added per retry
+_MAX_ROOM_FACTOR = 4  # a cut-off reply is asked again with up to this many times the output limit
 
 
 def _feedback(user: str, problem: str, reply: str) -> str:
@@ -391,6 +392,7 @@ def ask_json(
         raise ValueError('ask_json needs a schema whose root has "type": "object"')
     attempts = 1 + max(0, retries)
     prompt = user
+    room = max_tokens
     last_error: Exception | None = None
     for attempt in range(attempts):
         if budget is not None:
@@ -398,13 +400,20 @@ def ask_json(
         # A model that fell into a loop at temperature 0 falls into the same one when asked
         # again, so each retry samples a little more freely.
         completion = model.complete(
-            system, prompt, json_mode=True, max_tokens=max_tokens, temperature=min(_RETRY_HEAT * attempt, 1.0)
+            system, prompt, json_mode=True, max_tokens=room, temperature=min(_RETRY_HEAT * attempt, 1.0)
         )
         if budget is not None:
             budget.charge(completion)
         found = candidates(completion.text)
         if not found:
             last_error = JSONParseError("no JSON object or array found in the text")
+            if getattr(completion, "truncated", False):
+                # Cut off at the output limit, perhaps while still thinking: give it more room.
+                room = min(room * 2, max(max_tokens * _MAX_ROOM_FACTOR, max_tokens))
+                last_error = JSONParseError("the reply was cut off at the output limit before a complete JSON object")
+                problem = "it was cut off before the JSON object was complete. Answer more briefly."
+                prompt = _feedback(user, problem, completion.text)
+                continue
             prompt = _feedback(user, "it did not contain valid JSON.", completion.text)
             continue
         # The reply may hold more than one JSON value: literals from quoted code, an example,

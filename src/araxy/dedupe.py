@@ -34,6 +34,12 @@ def same_flaw(a: Finding, b: Finding, *, line_slack: int = 0) -> bool:
     """
     if a.file != b.file:
         return False
+    if a.category and b.category:  # both from the bug review: one comment per line
+        return a.line == b.line
+    if a.category or b.category:  # the same defect seen by both lines of specialists
+        bug, flaw = (a, b) if a.category else (b, a)
+        lo, hi = _span(flaw)
+        return lo <= bug.line <= hi
     if a.cwe and a.cwe == b.cwe:
         a_lo, a_hi = _span(a)
         b_lo, b_hi = _span(b)

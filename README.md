@@ -7,9 +7,24 @@ a swarm of small, cheap language-model agents, each of which does one narrow ste
 Araxy only reads code. It never executes, imports or evaluates the code it reviews, never
 contacts a running system, and never writes working exploits.
 
-Status: version 0.1.0, early and under construction. It has been run against one small local
-model on a synthetic benchmark (see [Benchmark](#benchmark)); it has not yet been tried on real
-codebases or real CVEs.
+Status: version 0.1.0, early and under construction. It has been measured on two synthetic
+benchmarks with local and hosted models (see [Benchmark](#benchmark)); it has not yet been tried
+on real codebases or real CVEs.
+
+## Two engines
+
+Araxy has two ways of looking for security flaws. Both read code only, both are built from narrow
+steps a small model can do, and both check every quoted line against the real file.
+
+- **The line** (`--engine line`, the default): each piece of code goes down a line of five
+  specialists that follow one input to one dangerous operation. Described in the next section.
+- **The claim graph** (`--engine graph`): agents record small facts about each function, plain code
+  links the facts across functions and files into attack paths, and a defence argues against each
+  path before a judge rules. Described in [The claim graph](#the-claim-graph). On the benchmarks in
+  this repository it finds more, raises far fewer false alarms and uses fewer tokens.
+
+A third line of specialists reviews pull requests for ordinary defects, not only security flaws:
+see [Reviewing a change for bugs](#reviewing-a-change-for-bugs).
 
 ## How the swarm works
 
@@ -44,6 +59,101 @@ but can answer one bounded question about one function and reply in a fixed JSON
 agent's reply is validated against a schema and re-asked when it is malformed, and the sceptic
 step exists to throw out the false positives that small models produce.
 
+## The claim graph
+
+Complex flaws are not shaped like one function. The input is read in one place, handed through
+two others, parked in a table, and reaches the dangerous operation in a different request. No
+single agent sees the whole of it, and this engine never asks one to.
+
+1. **Ground facts.** For each unit, a fact agent records, per function, where data comes from
+   (outside input, a parameter, another function's result, a store) and where it goes (a dangerous
+   operation, a call, the return value, a store), quoting the line at each end. A fact whose two
+   quotes are really in the file is *verified*, by string matching and not by a model. Unverified
+   facts are never used.
+2. **Chains.** The orchestrator, which is plain code and no model, links facts from every unit
+   into paths from outside input to a dangerous operation: through calls to the matching
+   parameter, through return values, and through stores that one function writes and another
+   reads. This is where the knowledge of many agents is combined. A function nothing is seen to
+   call (a route handler, a command reached through a table) is taken as an entry point, and the
+   chain is marked *assumed*.
+3. **Defence.** A defence agent argues that the chain does not work. Each objection must quote a
+   line and name the kind of protection it claims (a parameterised query, an allow-list, a path
+   check and so on), so "nothing checks this" cannot be filed as an objection.
+4. **Ruling.** A judge takes each objection in turn: does that line block the attack on this path
+   or not? It may add a protection the defence missed. The outcome follows from those answers: a
+   chain is confirmed only when no objection stands, no hop is broken, and the judge's verdict
+   agrees.
+5. **Outcome.** A confirmed chain becomes a finding at the dangerous line, with the function the
+   path starts in recorded as its flow and the whole chain as its trace.
+
+Two repair steps keep one bad answer from costing much: a fact that stops at a library call or at
+a store nothing reads is sent back to the fact agent with that correction, and a unit whose facts
+cannot be read is cut in two and each half is read on its own.
+
+```sh
+araxy scan . --engine graph --graph graph.json   # the report, plus every node and edge with its status
+```
+
+A name ending in `.mmd` gets a drawing instead of JSON: the confirmed chains as a Mermaid
+flowchart. This one is from a real run on `bench/chains/py-job-runner`, with a small open-weight
+model for the facts and the defence and a small hosted model as judge. A web request stores a
+file name in a jobs table; a worker process reads it back later and puts it into a shell command.
+Five facts from three files, recorded by agents that each saw one file, make up the path, and the
+four objections the defence raised were each ruled out.
+
+```mermaid
+flowchart BT
+  n0["ground · verified · app.py:14<br/>app.py submit_job: outside input the report field in the<br/>request JSON body reaches the call to jobqueue.enqueue line<br/>14"]
+  n1["conclusion · verified · worker.py:62<br/>submit_job - enqueue - claim_next - process_next -<br/>export_pdf reaches os.path.join"]
+  n2["defence · falsified · app.py:12<br/>The report value comes from the request JSON body, which is<br/>outside input, but the dangerous operation is on<br/>output_name, not report. Ruling: Line 12 only reads the<br/>report field and applies no check. The dangerous use is job<br/>output_name line 62 , which comes from the same outside<br/>request body via line 13, so the objection's premise that<br/>output_name is not reached is wrong."]
+  n3["defence · falsified · jobqueue.py:34<br/>The report and output_name values are inserted via<br/>parameterised query placeholders, so no SQL injection<br/>occurs. Ruling: The parameterised INSERT on line 31-34<br/>prevents SQL injection only. It does nothing to stop the<br/>stored output_name from later being used in a path and in a<br/>shell command."]
+  n4["defence · falsified · jobqueue.py:57<br/>The row data is returned as a dict from a database fetch no<br/>unsafe transformation is applied. Ruling: Line 57 converts<br/>the row to a dict and performs no sanitising, so the stored<br/>hostile value passes through unchanged."]
+  n5["defence · falsified · worker.py:74<br/>The job dict reaches export_pdf, but the dangerous path is<br/>through job 'output_name' , which was validated earlier via<br/>parameterised query. Ruling: output_name is never validated<br/>anywhere on the path. The parameterised insert is not<br/>validation, and line 62 concatenates the raw value into a<br/>path that is then used in a shell string on line 63."]
+  n6["outcome · confirmed · worker.py:62<br/>Shell command injection in export_pdf via output_name stored<br/>from submit_job"]
+  n7["ground · verified · jobqueue.py:31<br/>jobqueue.py enqueue: parameter report reaches the store jobs<br/>line 31"]
+  n8["ground · verified · jobqueue.py:57<br/>jobqueue.py claim_next: data read from jobs reaches the<br/>return value line 57"]
+  n9["ground · verified · worker.py:62<br/>worker.py export_pdf: parameter job reaches the dangerous<br/>operation os.path.join line 62"]
+  n10["ground · verified · worker.py:74<br/>worker.py process_next: the value returned by claim_next<br/>reaches the call to export_pdf line 74"]
+  n0 --> n1
+  n7 --> n1
+  n8 --> n1
+  n10 --> n1
+  n9 --> n1
+  n2 --> n1
+  n3 --> n1
+  n4 --> n1
+  n5 --> n1
+  n1 --> n6
+  classDef ground fill:#1d4f91,stroke:#7fb3ff,color:#ffffff
+  class n0,n7,n8,n9,n10 ground
+  classDef conclusion fill:#8a6d1a,stroke:#ffd666,color:#ffffff
+  class n1 conclusion
+  classDef defence fill:#5c5c5c,stroke:#c8c8c8,color:#ffffff
+  class n2,n3,n4,n5 defence
+  classDef outcome fill:#5b2a86,stroke:#d0a6ff,color:#ffffff
+  class n6 outcome
+```
+
+`graph.json` holds the nodes (`ground`, `conclusion`, `defence`, `outcome`), each with a status
+(`verified`, `assumed`, `refuted`, `holds`, `falsified`, `confirmed`), and the edges between them,
+for anyone who wants to check the reasoning behind a finding or a dismissal.
+
+## Reviewing a change for bugs
+
+`araxy pr --base REF --review bugs` (or `--review all` for bugs and security together) reviews the
+changed code for defects that are not security flaws: a wrong condition, a value that can be
+missing, a call that does not do what the author thinks, a translation in the wrong language. A
+spotter lists what the change may have broken in each changed unit, shown with the changed lines
+marked and the deleted lines listed; a checker rules on each suspicion, quotes the lines that
+decide it, and writes the comment for the author. Changed files of any text type are reviewed,
+not only source code. `--about "the pull request's title"` gives the reviewers that context, and
+`--max-comments N` (default 5) keeps the review to the most serious and most certain defects.
+
+This mode is new. Its only measurement so far is rough: on ten pull requests from Martian's Code
+Review Bench, with a cheap model spotting, Claude Haiku 5.5 checking and Haiku standing in for the
+benchmark's judge, it reached 44% precision and 35% recall at five comments per pull request. That
+is not a leaderboard result: the benchmark has 50 pull requests and a different judge model.
+
 ## Install
 
 Requires Python 3.11 or later. Araxy has no runtime dependencies outside the standard library.
@@ -73,10 +183,22 @@ servers such as vLLM, Ollama, llama.cpp and LM Studio.
 `ARAXY_API_KEY`, never from a command-line flag, so it does not end up in shell history or
 process listings.
 
-`ARAXY_JUDGE_MODEL` (or `--judge-model`) names a second model on the same server for the sceptic
-step alone. That step decides whether a lead is reported, and it is where a small model is
-weakest, so a cheap model for the other four steps with a stronger judge is often the better
-trade.
+`ARAXY_JUDGE_MODEL` (or `--judge-model`) names a second model on the same server for the judging
+step alone (the sceptic in the line, the ruling in the claim graph, the checker in the bug
+review). That step decides whether a lead is reported, and it is where a small model is weakest,
+so a cheap model for the other steps with a stronger judge is usually the better trade.
+
+Some settings are not part of the protocol and differ between providers:
+
+| Variable                      | Meaning |
+| ----------------------------- | ------- |
+| `ARAXY_EXTRA_BODY`            | A JSON object merged into every request, for example `{"reasoning": {"enabled": false}}` to stop a model thinking before each answer (OpenRouter's spelling) |
+| `ARAXY_OUTPUT_HEADROOM`       | Tokens added to every call's output limit, for models whose thinking counts against it |
+| `ARAXY_JUDGE_EXTRA_BODY`, `ARAXY_JUDGE_OUTPUT_HEADROOM` | The same two settings for the judging step only, so one model can answer the other steps directly and think only when it judges |
+
+A reply that is cut off at the output limit is asked again with more room, up to four times the
+limit. TLS certificates are always verified; where Python ships without a certificate store (the
+python.org build for macOS before its certificate script is run), the system's store is used.
 
 A hosted OpenAI-compatible endpoint:
 
@@ -128,7 +250,13 @@ Common options:
 | `--min-confidence F` | `0.6` | Sceptic confidence needed to report a finding |
 | `--fail-on {critical,high,medium,low,never}` | `high` | Exit 1 if a finding at or above this severity is reported; in `pr`, only findings the change introduced count |
 | `--model`, `--base-url` | | Override `ARAXY_MODEL`, `ARAXY_BASE_URL` |
-| `--judge-model MODEL` | | A second model for the sceptic step only (or `ARAXY_JUDGE_MODEL`) |
+| `--judge-model MODEL` | | A second model for the judging step only (or `ARAXY_JUDGE_MODEL`) |
+| `--engine {line,graph}` | `line` | Which security engine to use; see [Two engines](#two-engines) |
+| `--graph FILE` | | With `--engine graph`: write the claim graph as JSON |
+| `--review {security,bugs,all}` | `security` | What to look for; `bugs` and `all` need `araxy pr` |
+| `--about TEXT` | | `pr`: the pull request's title, for the bug reviewers |
+| `--max-comments N` | `5` | `pr` with `--review bugs` or `all`: report at most N defects |
+| `--trace FILE` | | Write what every step said about every lead, one JSON object per line |
 | `--dry-run` | | List the files and units that would be reviewed and an upper bound on model calls, without calling a model |
 | `-q`, `--quiet` | | No progress on stderr |
 
@@ -257,8 +385,12 @@ on a framework's behaviour. A good score here is necessary, not sufficient.
 - Fine-tuning models for the individual steps.
 - A hosted service. Araxy runs where you run it, against the model endpoint you choose.
 - Per-step model selection beyond the judge. The `Swarm` class accepts a different model for
-  each step; the CLI exposes that for the sceptic step only (`--judge-model`).
-- A benchmark of real CVEs. `bench/apps` is synthetic.
+  each step; the CLI exposes that for the judging step only (`--judge-model`).
+- A benchmark of real CVEs. `bench/apps` and `bench/chains` are synthetic.
+- In the claim graph: calls made through a table or a callback are not resolved (the called
+  function is treated as an assumed entry point), and facts are about data flow only, so a flaw
+  that is purely a missing permission check or a logic error is out of its reach.
+- A proper score for the bug review of pull requests (all 50 pull requests, the benchmark's own judge).
 
 ## Development
 

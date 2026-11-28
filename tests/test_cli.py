@@ -901,3 +901,81 @@ def test_pr_fails_on_an_old_sink_the_change_armed(swarm: type[FakeSwarm], repo: 
     swarm.result = ScanResult(findings=[armed])
     assert run(["pr", str(repo), "--base", "base", "-q", "--format", "json"]) == 1
     assert json.loads(capsys.readouterr().out)["findings"][0]["introduced_by_change"] is True
+
+
+# --- the graph engine, traces and the bug review from the command line ------------------------------
+
+
+def _graph_model(system: str, user: str) -> str:
+    from araxy.graph import DefenderAgent, FactAgent, RulingAgent
+
+    if system.startswith(FactAgent.SYSTEM):
+        if 'file="app.py"' not in user:
+            return json.dumps({"functions": []})
+        return json.dumps({"functions": [{"name": "run", "params": ["request"], "flows": [
+            {"from": {"kind": "external", "name": "the cmd parameter", "line": 5, "quote": 'cmd = request.args["cmd"]'},
+             "to": {"kind": "sink", "name": "subprocess.run", "line": 6, "quote": "return subprocess.run(cmd, shell=True)"}, "guards": []}]}]})
+    if system.startswith(DefenderAgent.SYSTEM):
+        return json.dumps({"objections": []})
+    if system.startswith(RulingAgent.SYSTEM):
+        return json.dumps({"rulings": [], "broken_hop": 0, "missed_protection": None, "verdict": "exploitable", "confidence": 0.9,
+                           "cwe": "CWE-78", "title": "Command injection in run", "attacker_input": "a command", "impact": "commands run"})
+    raise AssertionError("unknown agent")
+
+
+def test_graph_engine_writes_report_graph_and_trace(project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from araxy.llm import ScriptedModel
+
+    graph, trace = tmp_path / "out" / "graph.json", tmp_path / "out" / "trace.jsonl"
+    graph.parent.mkdir()
+    code = run(["scan", str(project), "--engine", "graph", "--format", "json", "--graph", str(graph), "--trace", str(trace), "-q"],
+               model=ScriptedModel(_graph_model))
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    (finding,) = report["findings"]
+    assert finding["id"] == "ARX-001" and finding["cwe"] == "CWE-78" and finding["file"] == "app.py" and finding["line"] == 6
+    nodes = json.loads(graph.read_text())["nodes"]
+    assert {(n["kind"], n["status"]) for n in nodes} >= {("ground", "verified"), ("conclusion", "verified"), ("outcome", "confirmed")}
+    kinds = [json.loads(line)["kind"] for line in trace.read_text().splitlines()]
+    assert "facts" in kinds and "chain" in kinds
+
+
+def test_graph_file_needs_the_graph_engine(swarm: type[FakeSwarm], project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", str(project), "--graph", str(tmp_path / "g.json")]) == 2
+    assert "--graph needs --engine graph" in capsys.readouterr().err
+
+
+def test_bug_review_is_for_changes_only(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", str(project), "--review", "bugs"]) == 2
+    assert "araxy pr --base" in capsys.readouterr().err
+
+
+def test_pr_bug_review_reports_a_defect_in_a_changed_config_file(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from araxy.llm import ScriptedModel
+    from araxy.review import CheckerAgent, SpotterAgent
+
+    (repo / "limits.properties").write_text("max.items=10\nmax.price=1OO\n")
+    git(repo, "add", "limits.properties")
+    git(repo, "commit", "-q", "-m", "limits")
+    seen: list[str] = []
+
+    def model(system: str, user: str) -> str:
+        if system.startswith(SpotterAgent.SYSTEM):
+            seen.append(user)
+            if "limits.properties" not in user:
+                return json.dumps({"defects": [], "needs": []})
+            return json.dumps({"defects": [{"line": 2, "kind": "text", "claim": "max.price uses the letter O, not zero.", "reason": "r"}], "needs": []})
+        if system.startswith(CheckerAgent.SYSTEM):
+            return json.dumps({"evidence": [{"line": 2, "quote": "max.price=1OO"}], "reasoning": "r", "status": "confirmed", "confidence": 0.9,
+                               "title": "max.price is not a number", "comment": "The value is 1 followed by two capital letters.",
+                               "severity": "medium", "fix": "Write 100."})
+        raise AssertionError("unknown agent")
+
+    code = run(["pr", str(repo), "--base", "HEAD~1", "--review", "bugs", "--about", "Add price limits", "--format", "json",
+                "--fail-on", "never", "-q"], model=ScriptedModel(model))
+    assert code == 0
+    report = json.loads(capsys.readouterr().out)
+    (finding,) = report["findings"]
+    assert finding["file"] == "limits.properties" and finding["category"] == "text" and finding["introduced_by_change"] is True
+    assert report["stats"]["review_confirmed"] == 1
+    assert any("+2| max.price=1OO" in user and "Add price limits" in user for user in seen)

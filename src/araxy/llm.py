@@ -20,6 +20,9 @@ class Completion:
     text: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    # The reply stopped at the output-token limit (for a model that thinks first, possibly
+    # before it wrote any answer at all). Asking again with more room can help.
+    truncated: bool = False
 
 
 @runtime_checkable

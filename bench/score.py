@@ -6,35 +6,69 @@ from pathlib import Path
 def overlaps(a, b, c, d):
     return a <= d and c <= b
 
+def _inside(spot, span):
+    return spot is not None and span is not None and spot[0] == span[0] and overlaps(spot[1], spot[2], span[1], span[2])
+
+
+def _spans(v):
+    """(entry span, sink span) of a planted flaw: where its input comes in, where the damage is done."""
+    entry = (v["file"], v["start_line"], v["end_line"])
+    sink = (v["sink_file"], v["sink_start_line"], v["sink_end_line"]) if v.get("sink_file") else entry
+    return entry, sink
+
+
 def score(report, truth):
+    """Match findings to planted flaws.
+
+    A finding has its own location and, when it says, the place its flow starts. Against a flaw:
+      3  the flow starts in the flaw's entry function and the finding sits in its sink function
+         (the whole path is known);
+      2  the finding, or the start of its flow, is in the entry function;
+      1  the finding is only in the sink function (a helper several routes may share).
+    Each finding counts for the flaw it matches best. A finding that matches none is a false
+    alarm, on a look-alike when it or its flow start is in a protected function; a flow that
+    starts in a protected function is always a false alarm, wherever it ends. Evidence lines
+    alone never count. Returns ({flaw id: best finding or None}, [(finding, where)], {flaw id: level}).
+    """
     vulns, safe = truth["vulnerabilities"], truth["safe"]
     hit = {v["id"]: None for v in vulns}
+    level = {v["id"]: 0 for v in vulns}
     false_alarms = []
     for f in report["findings"]:
         lo, hi = sorted((f["line"], f.get("end_line") or f["line"]))
-        spots = [(f["file"], lo, hi)] + [(e["file"], e["line"], e["line"]) for e in f.get("evidence", [])]
-        match = None
-        for v in vulns:
-            spans = [(v["file"], v["start_line"], v["end_line"])]
-            if v.get("sink_file"):
-                spans.append((v["sink_file"], v["sink_start_line"], v["sink_end_line"]))
-            # the finding's own location decides; evidence lines are not enough on their own
-            if any(spots[0][0] == sf and overlaps(spots[0][1], spots[0][2], a, b) for sf, a, b in spans):
-                match = v
-                break
-        if match is None:
+        own = (f["file"], lo, hi)
+        start = (f["flow_file"], f["flow_line"], f["flow_line"]) if f.get("flow_file") and f.get("flow_line") else None
+        # A finding whose flow starts in a protected function is a false alarm, even when it ends
+        # in a helper that a flawed route shares.
+        protected = next((x for x in safe if _inside(start, (x["file"], x["start_line"], x["end_line"]))), None)
+        best, best_q = None, 0
+        for v in vulns if protected is None else ():
+            entry, sink = _spans(v)
+            if _inside(own, sink) and (_inside(start, entry) or (start is None and entry == sink)):
+                q = 3
+            elif _inside(own, entry) or _inside(start, entry):
+                q = 2
+            elif _inside(own, sink):
+                q = 1
+            else:
+                q = 0
+            if q > best_q:
+                best, best_q = v, q
+        if best is None:
             where = "elsewhere"
             for s in safe:
-                if spots[0][0] == s["file"] and overlaps(spots[0][1], spots[0][2], s["start_line"], s["end_line"]):
+                span = (s["file"], s["start_line"], s["end_line"])
+                if _inside(own, span) or _inside(start, span):
                     where = "look-alike " + s["function"]
             false_alarms.append((f, where))
-        elif hit[match["id"]] is None:
-            hit[match["id"]] = f
-    return hit, false_alarms
+        elif best_q > level[best["id"]]:
+            hit[best["id"]], level[best["id"]] = f, best_q
+    return hit, false_alarms, level
+
 
 def main(results, apps):
     results, apps = Path(results), Path(apps)
-    tot = dict(apps=0, vulns=0, found=0, cwe_ok=0, fa=0, fa_lookalike=0, errors=0, calls=0, ptok=0, ctok=0, secs=0.0, safe=0)
+    tot = dict(apps=0, vulns=0, found=0, full=0, cwe_ok=0, fa=0, fa_lookalike=0, errors=0, calls=0, ptok=0, ctok=0, secs=0.0, safe=0)
     rows = []
     for app in sorted(p for p in apps.iterdir() if (p / "GROUND_TRUTH.json").exists()):
         rp = results / f"{app.name}.json"
@@ -45,7 +79,8 @@ def main(results, apps):
             report = json.loads(rp.read_text())
         except ValueError:
             rows.append(f"{app.name:<22} (no report)"); continue
-        hit, fas = score(report, truth)
+        hit, fas, level = score(report, truth)
+        tot["full"] += sum(1 for q in level.values() if q == 3)
         found = sum(1 for v in hit.values() if v)
         cwe_ok = sum(1 for v in truth["vulnerabilities"] if hit[v["id"]] and hit[v["id"]].get("cwe") == v["cwe"])
         look = sum(1 for _, w in fas if w.startswith("look-alike"))
@@ -59,7 +94,7 @@ def main(results, apps):
     print("\n".join(rows))
     if tot["apps"]:
         reported = tot["found"] + tot["fa"]
-        print(f"TOTAL {tot['apps']} apps: found {tot['found']}/{tot['vulns']} ({100*tot['found']/tot['vulns']:.0f}%), right CWE on {tot['cwe_ok']}, "
+        print(f"TOTAL {tot['apps']} apps: found {tot['found']}/{tot['vulns']} ({100*tot['found']/tot['vulns']:.0f}%), with the whole path {tot['full']}, right CWE on {tot['cwe_ok']}, "
               f"false alarms {tot['fa']} ({tot['fa_lookalike']} of {tot['safe']} look-alikes flagged), "
               f"precision {100*tot['found']/reported if reported else 0:.0f}%, errors {tot['errors']}")
         print(f"      calls {tot['calls']}, tokens in/out {tot['ptok']}/{tot['ctok']}, {tot['secs']/60:.1f} min")

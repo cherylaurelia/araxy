@@ -31,6 +31,8 @@ All paths are under `src/araxy/`.
 | `evidence.py` | `verify_evidence`, `verify_all`: checks quoted lines against the real files. No model involved. |
 | `dedupe.py` | `same_flaw`, `dedupe`, `rank`: merges duplicate findings and assigns `ARX-NNN` ids. |
 | `swarm.py` | `Swarm`: runs the steps over many units on a thread pool and assembles the `ScanResult`. |
+| `graph.py` | The claim-graph engine: `FactAgent` (ground facts per function), `link` (plain-code chaining of facts across units), `DefenderAgent`, `RulingAgent`, and `GraphSwarm`, which runs them and returns the findings with the graph. |
+| `review.py` | The bug review of a change: `SpotterAgent`, `CheckerAgent` and `ReviewSwarm`; `fence_change` shows a unit with its changed lines marked. |
 | `report_md.py` | `render_markdown`: the human-readable report. |
 | `sarif.py` | `to_sarif`, `to_json`: machine-readable output. |
 | `bench.py` | `load_cases`, `score_case`, `run_bench`, `render_bench`: the CVE review benchmark. |
@@ -103,6 +105,58 @@ Notes on the flow:
 - `bench` loads cases with `load_cases`, shows the scanner only each case's change
   (`base...head` in the case's `repo`), and scores the findings with `score_case`;
   `run_bench` turns an exception from one case's scan into that case's `error`.
+
+## The claim graph (`graph.py`)
+
+```
+units ──► FactAgent (one call per unit) ──► flows: start ─► end, both ends quoted
+                                              │  verify both quotes against the files (no model)
+                                              ▼
+                      dead ends? ──► FactAgent again, with the correction (one call per unit)
+                                              │
+                                              ▼
+              link(): outside input ─► call ─► parameter ─► ... ─► store ─► load ─► ... ─► sink
+                                              │  plain graph search; no model
+                                              ▼
+                 per chain:  DefenderAgent ──► objections (line, quote, kind of protection)
+                                              │  verify each quote; drop "objections" that argue the attack
+                                              ▼
+                             RulingAgent ───► each objection blocks / does not block;
+                                              broken hop; missed protection; verdict
+                                              ▼
+                             outcome from the answers ──► Finding + graph nodes and edges
+```
+
+- A `Flow` is the unit of knowledge: inside one function, data from `start` reaches `end`. Start
+  kinds: `external`, `param`, `result`, `store`. End kinds: `sink`, `call`, `return`, `store`.
+- `link` matches a call to the flows of the called function that start at the matching parameter
+  (by position), a return to the flows that use that function's result, and a store write to the
+  flows that read the same store. Functions are matched by their last name, preferring the same
+  file. Search is breadth-first, never revisits a flow, stops at `MAX_HOPS`, and keeps the
+  shortest path per (start, end) pair.
+- Only verified flows are linked. A function that no recorded fact calls contributes `assumed`
+  chains from its parameters, unless a verified path already reaches the same sink.
+- The outcome is computed, not asked for: confirmed needs the verdict "exploitable", no objection
+  ruled as blocking, no broken hop, no verified missed protection, and enough confidence. A
+  "protected" verdict with a standing objection is refuted. Anything else, including a verdict
+  its own rulings contradict, is uncertain and not reported.
+- Words were chosen so a small model cannot read them backwards. An objection must name one of
+  `PROTECTIONS`; the judge answers `blocks_attack` or `does_not_block`, and `exploitable` or
+  `protected`. Earlier wording ("holds", "works", true/false) had small models agreeing with an
+  "objection" that was really a description of the weakness.
+- A finding sits at the sink line; `flow_file` / `flow_line` point at the function the chain
+  starts in. Each (start, end) pair is its own finding, so a helper that several routes share
+  yields one finding per unprotected route. Findings are ranked and numbered, not merged.
+
+## The bug review (`review.py`)
+
+Runs only in `pr`. Units touched by the change are shown with `+` before the number of each added
+or edited line and with the deleted lines listed in a `<removed>` block. `SpotterAgent` proposes
+at most five suspicions per unit and may name definitions it needs; `CheckerAgent` rules on each
+and, when it confirms, writes the title, comment, severity and fix. The same evidence check
+applies. Findings carry `category` and no CWE; `dedupe.same_flaw` treats two of them as one only
+at the same line, and one of them plus a security finding as one when the security finding's
+lines hold it.
 
 ## Trust model
 

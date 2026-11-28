@@ -9,22 +9,25 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
 from . import __version__
 from .bench import BenchResult, Case, load_cases, render_bench, run_bench
 from .budget import Budget
+from .dedupe import dedupe, rank
 from .chunker import chunk_file
 from .diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, units_touching
 from .gitrun import run_git
+from .graph import GraphSwarm, to_mermaid
 from .llm import ChatModel, LLMError
 from .llm_openai import OpenAICompatModel
 from .report_md import render_markdown
 from .repo import detect_language, iter_source_files
 from .sarif import to_json, to_sarif
 from .scope import Scope, ScopeError
+from .review import ReviewSwarm
 from .swarm import Swarm
 from .symbols import SymbolIndex
 from .types import SEVERITIES, Finding, ScanResult, SourceFile, Unit
@@ -61,6 +64,8 @@ class _Plan:
     changed: ChangedLines | None = None  # PR mode: lines the change added, or next to ones it removed
     # PR mode: source files the change touched that could not be reviewed, as error lines.
     errors: list[str] = field(default_factory=list)
+    added: ChangedLines = field(default_factory=dict)  # PR mode: lines the change added or edited
+    removed: dict[str, list[tuple[int, str]]] = field(default_factory=dict)  # PR mode: lines it deleted
 
 
 def _int_at_least(minimum: int) -> Callable[[str], int]:
@@ -102,8 +107,26 @@ def _build_parser() -> _Parser:
     common.add_argument("--fail-on", choices=_FAIL_ON, default="high")
     common.add_argument("--model", help="model name; overrides ARAXY_MODEL")
     common.add_argument("--judge-model", help="model for the sceptic step only; overrides ARAXY_JUDGE_MODEL")
+    common.add_argument(
+        "--review", choices=("security", "bugs", "all"), default="security",
+        help="what to look for: security flaws (default), defects a change introduces (pr only), or both",
+    )
+    common.add_argument(
+        "--engine", choices=("line", "graph"), default="line",
+        help="security engine: the line of specialists (default), or the claim graph that chains facts across files",
+    )
+    common.add_argument(
+        "--graph", metavar="FILE",
+        help="with --engine graph: write the claim graph as JSON, or as a Mermaid drawing of the confirmed chains when FILE ends in .mmd",
+    )
+    common.add_argument(
+        "--max-comments", type=_int_at_least(1), default=5, metavar="N",
+        help="pr with --review bugs or all: report at most N defects, the most severe and certain first (default 5)",
+    )
+    common.add_argument("--about", metavar="TEXT", default="", help="pr: the pull request's title, for the bug reviewers")
     common.add_argument("--base-url", help="server URL; overrides ARAXY_BASE_URL")
     common.add_argument("--dry-run", action="store_true", help="list what would be reviewed; no model calls")
+    common.add_argument("--trace", metavar="FILE", help="write what every step said, one JSON object per line")
     common.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
 
     parser = _Parser(
@@ -163,6 +186,36 @@ class _Console:
             self.error(text)
 
 
+_STEP_RECORDS = frozenset({"entries", "flows", "hypothesis", "verdict", "suspects", "check", "facts", "chain"})
+
+
+def _plain(value: Any) -> Any:
+    """A step record as JSON-ready data: dataclasses become dicts, tuples become lists."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return _plain(asdict(value))
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+class _Events:
+    """Passes every event to the progress printer and, when tracing, keeps the step records."""
+
+    def __init__(self, progress: Callable[[str, dict[str, Any]], None], trace: list[str] | None):
+        self._progress = progress
+        self._trace = trace
+        self._lock = threading.Lock()
+
+    def __call__(self, kind: str, data: dict[str, Any]) -> None:
+        if self._trace is not None and kind in _STEP_RECORDS:
+            line = json.dumps({"kind": kind, **_plain(data)}, ensure_ascii=False)
+            with self._lock:
+                self._trace.append(line)
+        self._progress(kind, data)
+
+
 class _Progress:
     """The swarm's event handler: one stderr line per finished unit, finding or error."""
 
@@ -200,10 +253,14 @@ def _git(root: Path, *args: str) -> str:
     return proc.stdout.decode("utf-8", "replace").strip()
 
 
-def _changed_lines(root: Path, base: str, head: str) -> ChangedLines:
+def _changed_lines(
+    root: Path, base: str, head: str, detail: tuple[ChangedLines, dict[str, list[tuple[int, str]]]] | None = None
+) -> ChangedLines:
     """The lines base...head touched, keyed by path relative to root: the lines it added, and
     the lines on either side of ones it removed without a replacement.
 
+    `detail`, when given, is a pair of dicts filled with the lines the change added or edited
+    (without the neighbours of deletions) and with the text of the lines it deleted.
     The files are read from the working tree, so it must have `head` checked out.
     """
     diff = git_diff(root, base, head)
@@ -213,19 +270,28 @@ def _changed_lines(root: Path, base: str, head: str) -> ChangedLines:
         raise RuntimeError(f"the working tree is not at {head!r}; check it out first, araxy reads files from disk")
     prefix = _git(root, "rev-parse", "--show-prefix")
     touched = parse_unified_diff(diff, around_deletions=True)
+    if detail is not None:
+        gone: dict[str, list[tuple[int, str]]] = {}
+        added = parse_unified_diff(diff, removed=gone)
+        detail[0].update({path[len(prefix):]: ranges for path, ranges in added.items() if path.startswith(prefix)})
+        detail[1].update({path[len(prefix):]: rows for path, rows in gone.items() if path.startswith(prefix)})
     return {path[len(prefix):]: ranges for path, ranges in touched.items() if path.startswith(prefix)}
 
 
 def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: str) -> _Plan:
     """Collect the files and units to review; in PR mode keep only the units the change touched."""
     scope = Scope(path)
-    touched = _changed_lines(scope.root, base, head) if base is not None else None
+    added: ChangedLines = {}
+    removed: dict[str, list[tuple[int, str]]] = {}
+    touched = _changed_lines(scope.root, base, head, (added, removed)) if base is not None else None
     skipped: dict[str, str] = {}
+    bugs = getattr(args, "review", "security") in ("bugs", "all")
     # Files the change touched are reviewed even when their path or header says "vendored" or
     # "generated": the author of the change chose both.
     sources = list(
         iter_source_files(
-            scope.root, include=args.include, exclude=args.exclude, force=set(touched or ()), skipped=skipped
+            scope.root, include=args.include, exclude=args.exclude, force=set(touched or ()), skipped=skipped,
+            also=set(touched or ()) if bugs else (),
         )
     )
     units = [unit for source in sources for unit in chunk_file(source)]
@@ -246,6 +312,8 @@ def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: st
         sources=sources,
         changed=touched,
         errors=errors,
+        added=added,
+        removed=removed,
     )
 
 
@@ -256,27 +324,87 @@ def _review(
     budget: Budget,
     console: _Console,
     judge: ChatModel | None = None,
+    trace: list[str] | None = None,
+    graph: dict[str, Any] | None = None,
 ) -> ScanResult:
     """Run the swarm over a plan, and in PR mode mark which findings the change introduced.
+
+    `graph`, when given, is filled with the claim graph the graph engine built.
 
     `judge`, when given, is the model for the sceptic step: the one step that decides whether a
     lead is reported, and so the one worth a stronger model than the rest.
     """
-    swarm = Swarm(
-        model,
-        models={"skeptic": judge} if judge is not None else None,
-        files=plan.files,
-        symbols=SymbolIndex(plan.sources),
-        budget=budget,
-        concurrency=args.concurrency,
-        min_confidence=args.min_confidence,
-        on_event=_Progress(console, len(plan.units)),
-    )
-    result = swarm.scan(plan.units)
+    mode = getattr(args, "review", "security")
+    symbols = SymbolIndex(plan.sources)
+    code_units = [unit for unit in plan.units if unit.language != "text"]
+    result = ScanResult()
+    if mode in ("security", "all") and getattr(args, "engine", "line") == "graph":
+        engine = GraphSwarm(
+            model,
+            judge=judge,
+            files=plan.files,
+            budget=budget,
+            concurrency=args.concurrency,
+            min_confidence=args.min_confidence,
+            on_event=_Events(_Progress(console, len(code_units)), trace),
+        )
+        outcome = engine.scan(code_units)
+        result = outcome.result
+        # Ranked and numbered, not merged: two routes into one dangerous line are two findings.
+        result.findings = [replace(f, id=f"ARX-{n:03d}") for n, f in enumerate(rank(result.findings), 1)]
+        if graph is not None:
+            graph.update(outcome.graph)
+    elif mode in ("security", "all"):
+        swarm = Swarm(
+            model,
+            models={"skeptic": judge} if judge is not None else None,
+            files=plan.files,
+            symbols=symbols,
+            budget=budget,
+            concurrency=args.concurrency,
+            min_confidence=args.min_confidence,
+            on_event=_Events(_Progress(console, len(code_units)), trace),
+        )
+        result = swarm.scan(code_units)
+    if mode in ("bugs", "all"):
+        reviewers = ReviewSwarm(
+            model,
+            judge=judge,
+            files=plan.files,
+            added=plan.added,
+            removed=plan.removed,
+            symbols=symbols,
+            budget=budget,
+            concurrency=args.concurrency,
+            min_confidence=args.min_confidence,
+            about=getattr(args, "about", ""),
+            max_findings=getattr(args, "max_comments", None),
+            on_event=_Events(_Progress(console, len(plan.units)), trace),
+        )
+        result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all")
     if plan.changed is not None:
         mark_introduced(result.findings, plan.changed)
     result.errors = [*plan.errors, *result.errors]
     return result
+
+
+def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool) -> ScanResult:
+    """The security line's result with the bug review's added: findings ranked together, the call
+    and token counts summed, and the bug review's own counters under "review_" names."""
+    stats = dict(security.stats) if both else {}
+    for name in ("llm_calls", "prompt_tokens", "completion_tokens", "errors"):
+        stats[name] = stats.get(name, 0) + bugs.stats.get(name, 0)
+    stats["seconds"] = round(stats.get("seconds", 0) + bugs.stats.get("seconds", 0), 3)
+    if not both:
+        stats["units"], stats["units_total"] = bugs.stats.get("units", 0), bugs.stats.get("units_total", 0)
+    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence"):
+        stats[f"review_{name}"] = bugs.stats.get(name, 0)
+    return ScanResult(
+        findings=dedupe([*security.findings, *bugs.findings]),
+        stats=stats,
+        errors=[*security.errors, *bugs.errors],
+        budget_exhausted=security.budget_exhausted or bugs.budget_exhausted,
+    )
 
 
 def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
@@ -293,12 +421,21 @@ def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
 
 
 def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel | None:
-    """The sceptic's own model (--judge-model, else ARAXY_JUDGE_MODEL) on the same server, or None."""
+    """The judging step's own model (--judge-model, else ARAXY_JUDGE_MODEL) on the same server, or None.
+
+    ARAXY_JUDGE_EXTRA_BODY and ARAXY_JUDGE_OUTPUT_HEADROOM, when set, replace ARAXY_EXTRA_BODY and
+    ARAXY_OUTPUT_HEADROOM for the judge, so the same model can, for example, think before it
+    rules and answer the other steps directly. Either of them alone is enough to get a judge.
+    """
     name = args.judge_model if args.judge_model is not None else env.get("ARAXY_JUDGE_MODEL", "")
-    if not name.strip():
+    own = [key for key in ("ARAXY_JUDGE_EXTRA_BODY", "ARAXY_JUDGE_OUTPUT_HEADROOM") if key in env]
+    if not name.strip() and not own:
         return None
     merged = dict(env)
-    merged["ARAXY_MODEL"] = name.strip()
+    if name.strip():
+        merged["ARAXY_MODEL"] = name.strip()
+    for key in own:
+        merged[key.replace("_JUDGE", "")] = env[key]
     if args.base_url is not None:
         merged["ARAXY_BASE_URL"] = args.base_url
     try:
@@ -427,6 +564,10 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     base = args.base if pr_mode else None
     head = args.head if pr_mode else "HEAD"
     target = f"{args.path} ({base}...{head})" if pr_mode else str(args.path)
+    if args.review != "security" and not pr_mode:
+        raise _UsageError("araxy scan: --review bugs looks at what a change introduces; use it with `araxy pr --base REF`")
+    if args.graph and args.engine != "graph":
+        raise _UsageError(f"araxy {args.command}: --graph needs --engine graph")
     judge: ChatModel | None = None
     if model is None and not args.dry_run:
         model = _load_model(args, os.environ)
@@ -441,8 +582,17 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
         return EXIT_INCOMPLETE if plan.errors else EXIT_CLEAN
     assert model is not None
     console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.files)} files with {model.name}")
-    result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge)
+    trace: list[str] | None = [] if args.trace else None
+    graph: dict[str, Any] | None = {} if getattr(args, "graph", None) else None
+    result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge, trace, graph)
     _redact_result(result, console)
+    if graph is not None:
+        # A name ending in .mmd gets the confirmed chains as a Mermaid drawing; anything else, the whole graph as JSON.
+        text = to_mermaid(graph) if args.graph.lower().endswith(".mmd") else json.dumps(graph, ensure_ascii=False, indent=1) + "\n"
+        _write_file(args.graph, console.redact(text).encode("utf-8", "replace"))
+    if trace is not None:
+        # JSON escapes every control character, so each record stays on its own line.
+        _write_file(args.trace, "".join(console.redact(line) + "\n" for line in trace).encode("utf-8", "replace"))
     for error in result.errors:
         console.error(f"araxy: error: {error}")
     if result.budget_exhausted:
@@ -528,6 +678,8 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
                                        alone (or ARAXY_JUDGE_MODEL); the other steps keep --model
       --dry-run                        list the files and units that would be reviewed, and
                                        an upper bound on model calls, without calling a model
+      --trace FILE                     (scan, pr) write what every step said about every lead,
+                                       one JSON object per line, to see where a flaw was lost
       -q/--quiet                       no progress on stderr
 
     Exit codes: 0 clean, 1 findings at or above --fail-on, 2 usage or configuration error

@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import random
+import ssl
 import threading
 import time
 import urllib.error
@@ -37,6 +38,34 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# Where a system keeps its certificate authorities, tried only when Python itself knows of none.
+_CA_BUNDLES = (
+    "/etc/ssl/cert.pem",  # macOS, the BSDs, Alpine
+    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
+    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL
+)
+
+
+def _tls_context() -> ssl.SSLContext:
+    """The default verifying context, with the system's CA bundle when Python has none of its own.
+
+    Some Python installs (python.org's macOS build before its certificate script is run) ship
+    with no CA store, so every HTTPS request fails. Verification is never relaxed: the context
+    still checks the chain and the host name, only against the system's own bundle.
+    """
+    context = ssl.create_default_context()
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile is None and paths.capath is None:
+        for bundle in _CA_BUNDLES:
+            if os.path.isfile(bundle):
+                try:
+                    context.load_verify_locations(cafile=bundle)
+                except (OSError, ssl.SSLError):
+                    continue
+                break
+    return context
+
+
 class OpenAICompatModel:
     """POST {base_url}/chat/completions.
 
@@ -48,6 +77,15 @@ class OpenAICompatModel:
       Retry-After), up to `max_retries`; anything else, or exhausted retries, raises LLMError
       with the status and a short body excerpt. Never include the API key in an error or log.
     - Token counts come from the response's `usage` when present, else 0.
+    - `extra_body` is merged into every request, for provider switches the protocol does not
+      standardise (for example {"reasoning": {"enabled": false}} to stop a model thinking before
+      it answers). It cannot replace the model or the messages.
+    - `output_headroom` is added to every call's max_tokens, for models whose thinking counts
+      against the output limit.
+    - A reply cut off at the output limit comes back with `truncated=True`, also when a
+      thinking model used the whole limit and wrote no answer.
+    - TLS certificates are always verified; when Python has no CA store of its own, the
+      system's bundle is used (see `_tls_context`).
     - Thread-safe. `sleep` is injectable so tests do not wait.
     """
 
@@ -60,6 +98,8 @@ class OpenAICompatModel:
         timeout: float = 120.0,
         max_retries: int = 4,
         sleep: Callable[[float], None] | None = None,
+        extra_body: Mapping[str, Any] | None = None,
+        output_headroom: int = 0,
     ):
         parsed = urllib.parse.urlsplit(base_url.strip())
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -73,13 +113,20 @@ class OpenAICompatModel:
         if any(ord(ch) < 32 or ord(ch) == 127 or ord(ch) > 255 for ch in api_key):
             # Such a key cannot go in an HTTP header, and the library's error would quote it.
             raise ValueError("api_key contains a line break or another character that cannot be sent in a header")
+        extra = dict(extra_body or {})
+        if not all(isinstance(key, str) for key in extra) or {"model", "messages"} & set(extra):
+            raise ValueError("extra_body must be an object with string keys other than model and messages")
+        if output_headroom < 0:
+            raise ValueError("output_headroom must be >= 0")
         self.name = model
+        self._extra_body = extra
+        self._output_headroom = output_headroom
         self._url = base_url.strip().rstrip("/") + "/chat/completions"
         self._api_key = api_key
         self._timeout = timeout
         self._max_retries = max_retries
         self._sleep = sleep if sleep is not None else time.sleep
-        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=_tls_context()))
         self._lock = threading.Lock()
         self._json_mode_supported = True
 
@@ -90,6 +137,8 @@ class OpenAICompatModel:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "OpenAICompatModel":
         """Build from ARAXY_BASE_URL, ARAXY_MODEL and ARAXY_API_KEY (optional).
 
+        Optional: ARAXY_EXTRA_BODY (a JSON object merged into every request) and
+        ARAXY_OUTPUT_HEADROOM (tokens added to every call's output limit).
         `env` defaults to os.environ. Raise LLMError naming every missing variable.
         """
         env = os.environ if env is None else env
@@ -97,7 +146,24 @@ class OpenAICompatModel:
         if missing:
             raise LLMError("missing environment variable(s): " + ", ".join(missing))
         try:
-            return cls(env["ARAXY_BASE_URL"], env["ARAXY_MODEL"].strip(), env.get("ARAXY_API_KEY", "").strip())
+            extra: Any = {}
+            if env.get("ARAXY_EXTRA_BODY", "").strip():
+                try:
+                    extra = json.loads(env["ARAXY_EXTRA_BODY"])
+                except (ValueError, RecursionError):
+                    raise ValueError("ARAXY_EXTRA_BODY is not valid JSON") from None
+                if not isinstance(extra, dict):
+                    raise ValueError("ARAXY_EXTRA_BODY must be a JSON object")
+            headroom = env.get("ARAXY_OUTPUT_HEADROOM", "").strip()
+            if headroom and not (headroom.isascii() and headroom.isdigit() and len(headroom) <= 7):
+                raise ValueError("ARAXY_OUTPUT_HEADROOM must be a whole number of tokens")
+            return cls(
+                env["ARAXY_BASE_URL"],
+                env["ARAXY_MODEL"].strip(),
+                env.get("ARAXY_API_KEY", "").strip(),
+                extra_body=extra,
+                output_headroom=int(headroom) if headroom else 0,
+            )
         except ValueError as exc:
             raise LLMError(f"invalid configuration: {exc}") from None
 
@@ -114,9 +180,10 @@ class OpenAICompatModel:
         payload: dict[str, Any] = {
             "model": self.name,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens + self._output_headroom,
             "temperature": temperature,
         }
+        payload = {**self._extra_body, **payload}
         with self._lock:
             use_format = json_mode and self._json_mode_supported
         fell_back = False
@@ -168,12 +235,16 @@ class OpenAICompatModel:
         """Turn a 200 body into a Completion, or raise LLMError if it is not one."""
         try:
             doc = json.loads(data.decode("utf-8"))
-            content = doc["choices"][0]["message"]["content"]
-        except (ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:
+            choice = doc["choices"][0]
+            content = choice["message"]["content"]
+            truncated = choice.get("finish_reason") == "length"
+        except (ValueError, RecursionError, KeyError, IndexError, TypeError, AttributeError) as exc:
             # ValueError covers bad UTF-8, bad JSON and numbers too long to convert.
             raise LLMError(
                 f"malformed response ({type(exc).__name__}): {self._excerpt(data)}"
             ) from None
+        if content is None and truncated:
+            content = ""  # a thinking model spent the whole output limit before answering
         if not isinstance(content, str):
             raise LLMError(f"response has no text content: {self._excerpt(data)}")
         usage = doc.get("usage")
@@ -182,6 +253,7 @@ class OpenAICompatModel:
             text=content,
             prompt_tokens=_count(usage.get("prompt_tokens")),
             completion_tokens=_count(usage.get("completion_tokens")),
+            truncated=truncated,
         )
 
     def _delay(self, attempt: int, retry_after: str | None) -> float:

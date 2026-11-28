@@ -168,6 +168,9 @@ class Finding:
     flow_file: str = ""
     flow_line: int = 0
     flow_end_line: int = 0
+    # Set by the bug-review line (araxy.review): the kind of defect ("logic", "crash", "api", ...).
+    # Empty for findings of the security line, which carry a CWE instead.
+    category: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

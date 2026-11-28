@@ -592,3 +592,114 @@ def test_parse_retry_after(value: str | None, expected: float | None) -> None:
 
 def test_parse_retry_after_past_date_is_zero() -> None:
     assert _parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT") == 0.0
+
+
+# --- thinking models, provider switches and certificates ----------------------------------------
+
+
+def choice(content: Any, finish: str = "stop", **message: Any) -> Reply:
+    return Reply(200, {"choices": [{"finish_reason": finish, "message": {"role": "assistant", "content": content, **message}}],
+                       "usage": {"prompt_tokens": 7, "completion_tokens": 9}})
+
+
+def test_a_reply_cut_off_at_the_limit_is_marked_truncated(server: FakeServer) -> None:
+    server.replies = [choice('{"a": ', finish="length")]
+    model, _ = make(server)
+    out = model.complete("s", "u")
+    assert out.truncated and out.text == '{"a": '
+
+
+def test_a_thinking_model_that_never_answered_gives_empty_truncated_text(server: FakeServer) -> None:
+    server.replies = [choice(None, finish="length", reasoning="still thinking")]
+    model, _ = make(server)
+    out = model.complete("s", "u")
+    assert out.truncated and out.text == "" and out.completion_tokens == 9
+
+
+def test_no_content_without_truncation_is_still_an_error(server: FakeServer) -> None:
+    server.replies = [choice(None)]
+    model, _ = make(server)
+    with pytest.raises(LLMError, match="no text content"):
+        model.complete("s", "u")
+
+
+def test_a_normal_reply_is_not_truncated(server: FakeServer) -> None:
+    server.replies = [ok()]
+    model, _ = make(server)
+    assert model.complete("s", "u").truncated is False
+
+
+def test_extra_body_and_headroom_go_into_every_request(server: FakeServer) -> None:
+    server.replies = [ok()]
+    model, _ = make(server, extra_body={"reasoning": {"enabled": False}, "temperature": 9}, output_headroom=500)
+    model.complete("s", "u", max_tokens=100, temperature=0.0)
+    body = server.seen[0].body
+    assert body["reasoning"] == {"enabled": False}
+    assert body["max_tokens"] == 600
+    assert body["temperature"] == 0.0  # the request's own fields win over extra_body
+    assert body["model"] == "test-model" or body["model"]
+
+
+@pytest.mark.parametrize("extra", [{"model": "other"}, {"messages": []}])
+def test_extra_body_cannot_replace_the_model_or_the_messages(server: FakeServer, extra: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="extra_body"):
+        make(server, extra_body=extra)
+
+
+def test_negative_headroom_is_refused(server: FakeServer) -> None:
+    with pytest.raises(ValueError, match="output_headroom"):
+        make(server, output_headroom=-1)
+
+
+def test_from_env_reads_extra_body_and_headroom() -> None:
+    env = {"ARAXY_BASE_URL": "http://127.0.0.1:9/v1", "ARAXY_MODEL": "m",
+           "ARAXY_EXTRA_BODY": '{"reasoning": {"enabled": false}}', "ARAXY_OUTPUT_HEADROOM": "4000"}
+    model = OpenAICompatModel.from_env(env)
+    assert model._extra_body == {"reasoning": {"enabled": False}} and model._output_headroom == 4000
+
+
+@pytest.mark.parametrize("bad", [{"ARAXY_EXTRA_BODY": "{not json"}, {"ARAXY_EXTRA_BODY": "[1]"}, {"ARAXY_OUTPUT_HEADROOM": "lots"},
+                                 {"ARAXY_OUTPUT_HEADROOM": "-5"}])
+def test_from_env_rejects_bad_settings_without_echoing_them(bad: dict[str, str]) -> None:
+    env = {"ARAXY_BASE_URL": "http://127.0.0.1:9/v1", "ARAXY_MODEL": "m", "ARAXY_API_KEY": SECRET, **bad}
+    with pytest.raises(LLMError, match="invalid configuration") as info:
+        OpenAICompatModel.from_env(env)
+    assert_no_secret(info.value)
+
+
+def test_tls_context_always_verifies() -> None:
+    import ssl
+
+    from araxy.llm_openai import _tls_context
+
+    context = _tls_context()
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname is True
+
+
+def test_tls_context_uses_the_system_bundle_when_python_has_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    import ssl
+
+    from araxy import llm_openai
+
+    loaded: list[str] = []
+
+    class Paths:
+        cafile = None
+        capath = None
+
+    class Context:
+        def load_verify_locations(self, cafile: str) -> None:
+            loaded.append(cafile)
+
+    bundle = tmp_path / "cert.pem"
+    bundle.write_text("x")
+    monkeypatch.setattr(ssl, "create_default_context", lambda: Context())
+    monkeypatch.setattr(ssl, "get_default_verify_paths", lambda: Paths())
+    monkeypatch.setattr(llm_openai, "_CA_BUNDLES", (str(tmp_path / "missing.pem"), str(bundle)))
+    llm_openai._tls_context()
+    assert loaded == [str(bundle)]
+    # a Python that knows a CA store is left alone
+    loaded.clear()
+    Paths.cafile = "/somewhere"  # type: ignore[assignment]
+    llm_openai._tls_context()
+    assert loaded == []

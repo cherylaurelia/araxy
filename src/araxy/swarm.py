@@ -28,9 +28,15 @@ from .llm import ChatModel, LLMError
 from .symbols import SymbolIndex
 from .types import EntryPoint, Finding, ScanResult, Snippet, Unit
 
-# on_event(kind, data): kind is one of "unit_start", "unit_done", "finding", "error".
+# on_event(kind, data): kind is one of "unit_start", "unit_done", "finding", "error", or one of
+# the step records "entries", "flows", "hypothesis", "verdict".
 # data always has "unit_id" (str). "finding" adds "finding" (Finding) and "title" (str);
 # "error" adds "message" (str); "unit_done" adds "findings" (int, before de-duplication).
+# The step records carry what each step said, so a scan can be traced lead by lead:
+# "entries" adds "entries" (list[EntryPoint]); "flows" adds "entry" and "flows" (list[Flow]);
+# "hypothesis" adds "flow" and "hypothesis" (Hypothesis or None when declined); "verdict" adds
+# "hypothesis", "verdict" (Verdict), "kept" (evidence that survived checking) and "outcome"
+# ("confirmed", "refuted" or "uncertain", as counted in the stats).
 EventHandler = Callable[[str, dict[str, Any]], None]
 
 STEPS = ("surface", "tracer", "hypothesis", "skeptic", "reporter")
@@ -202,6 +208,7 @@ class Swarm:
                 raise BudgetExceeded("budget spent before this unit started")
             entries = self.surface.run(unit)
             outcome.reviewed = True
+            self._emit("entries", {"unit_id": unit.id, "entries": entries})
             outcome.counts["entry_points"] += len(entries)
             for part in leads.map(lambda entry: self._lead(unit, entry), entries):
                 outcome.absorb(part)
@@ -268,10 +275,12 @@ class Swarm:
         except LLMError as exc:
             self._failed(unit, outcome, f"entry at line {entry.line}: {exc}")
             return
+        self._emit("flows", {"unit_id": unit.id, "entry": entry, "flows": trace.flows})
         for flow in trace.flows:
             outcome.counts["flows"] += 1
             try:
                 hypothesis = self.hypothesis.run(unit, flow, context)
+                self._emit("hypothesis", {"unit_id": unit.id, "flow": flow, "hypothesis": hypothesis})
                 if hypothesis is None:
                     continue
                 outcome.counts["hypotheses"] += 1
@@ -282,12 +291,18 @@ class Swarm:
             kept, dropped = verify_all(verdict.evidence, self.files)
             outcome.counts["dropped_evidence"] += len(dropped)
             if verdict.status == "refuted":
-                outcome.counts["refuted"] += 1
+                result = "refuted"
+            elif verdict.status != "confirmed" or verdict.confidence < self.min_confidence or not kept:
+                result = "uncertain"
+            else:
+                result = "confirmed"
+            outcome.counts[result] += 1
+            self._emit(
+                "verdict",
+                {"unit_id": unit.id, "hypothesis": hypothesis, "verdict": verdict, "kept": kept, "outcome": result},
+            )
+            if result != "confirmed":
                 continue
-            if verdict.status != "confirmed" or verdict.confidence < self.min_confidence or not kept:
-                outcome.counts["uncertain"] += 1
-                continue
-            outcome.counts["confirmed"] += 1
             confirmed = replace(verdict, evidence=tuple(kept))
             out_of_budget: BudgetExceeded | None = None
             try:
