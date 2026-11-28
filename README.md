@@ -7,6 +7,8 @@ a swarm of small, cheap language-model agents, each of which does one narrow ste
 Araxy only reads code. It never executes, imports or evaluates the code it reviews, never
 contacts a running system, and never writes working exploits.
 
+For how Araxy is built and why, read [ARAXY_ARCHITECTURE.md](ARAXY_ARCHITECTURE.md).
+
 Status: version 0.1.0, early and under construction. It has been measured on two synthetic
 benchmarks with local and hosted models (see [Benchmark](#benchmark)); it has not yet been tried
 on real codebases or real CVEs.
