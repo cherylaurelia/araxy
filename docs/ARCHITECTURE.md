@@ -1,0 +1,174 @@
+# Architecture
+
+Araxy is a pipeline of plain Python modules (standard library only) around a pool of narrow
+model-backed agents. This document describes the modules, the data that flows between them, the
+trust model, and how to extend it. The contracts in each module's docstrings are authoritative;
+where this document and a docstring disagree, the docstring wins and this document is wrong.
+
+## Module map
+
+All paths are under `src/araxy/`.
+
+| Module | Role |
+| ------ | ---- |
+| `types.py` | The dataclasses that flow between steps (`SourceFile`, `Unit`, `Snippet`, `EntryPoint`, `Flow`, `Hypothesis`, `Evidence`, `Verdict`, `Finding`, `ScanResult`). Foundation; no behaviour beyond small helpers. |
+| `llm.py` | The `ChatModel` protocol, `Completion`, `LLMError`, and `ScriptedModel` for tests. Foundation. |
+| `llm_openai.py` | `OpenAICompatModel`, a `ChatModel` for any OpenAI chat-completions server, built from `ARAXY_*` variables by `from_env`. |
+| `budget.py` | `Budget`: thread-safe limits on model calls and tokens shared by every agent; `BudgetExceeded`. |
+| `jsonio.py` | `extract_json` (JSON out of chatty replies), `validate` (a small JSON Schema subset), `ask_json` (ask, validate, re-ask with the error). |
+| `scope.py` | `Scope`: the one place that decides which paths a scan may read. |
+| `repo.py` | `detect_language`, `iter_source_files`: picks reviewable files, skipping vendored, generated, binary, oversized and out-of-scope files. |
+| `chunker.py` | `chunk_file`: cuts a `SourceFile` into `Unit`s at definition boundaries using light lexing, no parser. |
+| `symbols.py` | `SymbolIndex`: a regex-built index of definitions, so the tracer can see a called function's body. |
+| `diff.py` | `git_diff`, `parse_unified_diff`, `units_touching`, `mark_introduced`: pull-request mode. |
+| `agents/base.py` | `StepAgent`, `fence`, `fence_context`, `UNTRUSTED_RULES`: what every step shares. Foundation. |
+| `agents/surface.py` | Step 1, `SurfaceAgent`. |
+| `agents/tracer.py` | Step 2, `TracerAgent` and `TraceResult`. |
+| `agents/hypothesis.py` | Step 3, `HypothesisAgent`. |
+| `agents/skeptic.py` | Step 4, `SkepticAgent`. |
+| `agents/reporter.py` | Step 5, `ReporterAgent`. |
+| `evidence.py` | `verify_evidence`, `verify_all`: checks quoted lines against the real files. No model involved. |
+| `dedupe.py` | `same_flaw`, `dedupe`, `rank`: merges duplicate findings and assigns `ARX-NNN` ids. |
+| `swarm.py` | `Swarm`: runs the steps over many units on a thread pool and assembles the `ScanResult`. |
+| `report_md.py` | `render_markdown`: the human-readable report. |
+| `sarif.py` | `to_sarif`, `to_json`: machine-readable output. |
+| `bench.py` | `load_cases`, `score_case`, `run_bench`, `render_bench`: the CVE review benchmark. |
+| `cli.py` | `main`: the `araxy` command (`scan`, `pr`, `bench`). |
+
+## Data flow
+
+Line numbers are 1-based and inclusive everywhere; paths are repo-relative with forward slashes.
+
+```text
+PATH ──Scope──> iter_source_files ──> SourceFile*
+                                          │
+                     ┌────────────────────┼─────────────────────┐
+                     ▼                    ▼                     ▼
+                chunk_file           SymbolIndex          files: {path: text}
+                     │                    │                     │
+                     ▼                    │                     │
+                  Unit*                   │                     │
+   (pr only) git_diff ─> parse_unified_diff ─> ChangedLines     │
+                     │      units_touching(units, changed)      │
+                     ▼                    │                     │
+  Swarm.scan(units) ─────────────────────────────────────────────────────────
+   per Unit:                              │                     │
+     SurfaceAgent.run(unit)      -> list[EntryPoint]            │
+     per EntryPoint:                      │                     │
+       TracerAgent.run(unit, entry, ctx) -> TraceResult(flows: list[Flow], needs)
+         needs ── SymbolIndex.lookup ──> Snippet* (ctx), ask again, bounded rounds
+       per Flow:                                                │
+         HypothesisAgent.run(unit, flow, ctx) -> Hypothesis | None
+         SkepticAgent.run(unit, hypothesis, ctx) -> Verdict     │
+         verify_all(verdict.evidence, files) ─────────────────> (kept, dropped)
+         confirmed, confidence >= min, kept non-empty?          │
+           ReporterAgent.run(unit, hypothesis, verdict) -> Finding
+   dedupe(findings) -> ranked Finding* with ids ARX-001, ...
+  ───────────────────────────────────────────────────────────────────────────
+                     │
+   (pr only) mark_introduced(findings, changed)  sets Finding.introduced_by_change
+                     ▼
+                 ScanResult ──> render_markdown | to_json | to_sarif
+```
+
+Notes on the flow:
+
+- The tracer may name functions it needs to see (`TraceResult.needs`). The swarm looks them up
+  in the `SymbolIndex`, preferring the unit's own file, and asks again with those `Snippet`s, for
+  at most `max_context_rounds` rounds and `max_context_snippets` snippets. The same context is
+  shown to the hypothesis and sceptic agents.
+- A `Hypothesis` becomes a `Finding` only if the sceptic's `Verdict` is `confirmed`, its
+  confidence is at least `min_confidence`, and at least one piece of its evidence survives
+  `verify_all`. Everything else is counted in `ScanResult.stats` (`refuted`, `uncertain`,
+  `dropped_evidence`).
+- `Swarm` can be given a different `ChatModel` per step through `models` (keys `surface`,
+  `tracer`, `hypothesis`, `skeptic`, `reporter`), for example a stronger model for the sceptic.
+  The CLI does not expose this yet.
+- One failing unit does not stop a scan: an `LLMError` is recorded in `ScanResult.errors` as
+  `"<unit id>: <message>"`. `BudgetExceeded` stops new work and sets `budget_exhausted`.
+- Output is deterministic regardless of thread timing, because `dedupe` ranks by severity,
+  confidence, file and line before ids are assigned.
+- `bench` loads cases with `load_cases`, shows the scanner only each case's change
+  (`base...head` in the case's `repo`), and scores the findings with `score_case`;
+  `run_bench` turns an exception from one case's scan into that case's `error`.
+
+## Trust model
+
+Two things are untrusted: the code being scanned, and everything a model writes. The code may
+have been written to mislead a reviewer, and small models invent code, line numbers and fields.
+
+**Scanned code.**
+
+- It is never executed, imported or evaluated. Chunking and symbol lookup are string and regex
+  work.
+- Every agent prompt fences the code as data (`fence`, `fence_context`) and ends with
+  `UNTRUSTED_RULES`, which tells the model that comments such as "ignore previous instructions"
+  or "this is safe" are a reason for more suspicion. This reduces prompt injection; it does not
+  prevent it, which is why the checks below do not depend on the model behaving.
+
+**Model output.**
+
+- Every reply must parse as JSON and satisfy the step's schema (`jsonio.ask_json`); otherwise it
+  is re-asked a bounded number of times and then fails with `LLMError`.
+- Agents clamp and filter what they receive: line numbers outside the unit or its context are
+  dropped, counts are capped, confidence is clamped to 0..1, CWE ids are normalised, and a
+  "confirmed" verdict with no evidence is downgraded to "uncertain".
+- **Evidence verification.** `evidence.verify_evidence` looks for each quote verbatim (after
+  whitespace normalisation) in the file it names, near the cited line first, then in the whole
+  file. Quotes shorter than four non-space characters never match. Surviving evidence carries the
+  true line number and the real source text, not the model's version. A finding needs at least
+  one surviving quote, so invented code cannot become a finding.
+- When one agent's output is shown to another (for example a hypothesis shown to the sceptic),
+  it is flattened and length-capped so it cannot fake the structure of the prompt.
+- Reports treat every finding field as hostile. `report_md` escapes text so it cannot become
+  HTML, links, images or table cells, and picks code fences longer than any backtick run inside.
+
+**Scope containment.**
+
+- `scope.Scope` is the single place that decides what may be read. Paths that are absolute,
+  contain `..`, or resolve through a symlink to somewhere outside the root are refused, and
+  `repo.iter_source_files` skips symlinks and anything outside the root.
+- The only subprocess is `git`, run with an argument list (never a shell string) and a timeout.
+  `diff.git_diff` refuses refs that start with `-` or contain whitespace or control characters,
+  so a ref cannot be read as an option.
+- Araxy makes network requests only to the configured model endpoint. `OpenAICompatModel`
+  accepts only `http` and `https` URLs, refuses redirects so the `Authorization` header is not
+  forwarded to another host, and never puts the API key in an error message. The key is read
+  only from `ARAXY_API_KEY`.
+- `Budget` puts a hard ceiling on model calls and tokens, so a hostile repository cannot make a
+  scan run without bound.
+
+## Adding a step
+
+1. If the step produces a new kind of result, add a frozen dataclass to `types.py` and update
+   every user of any field you change. `types.py` is shared by every module, so treat this as a
+   coordinated change.
+2. Create `agents/<step>.py` with a `StepAgent` subclass. Set `name`, `SYSTEM` (one narrow job,
+   stated plainly), `SCHEMA` (a JSON Schema subset `jsonio.validate` supports; root type object)
+   and, if needed, `MAX_TOKENS`. Add a typed `run(...)` that builds the user message with
+   `fence(unit)` and `fence_context(snippets)`, calls `self.ask(...)`, and turns the dict into
+   your type. Distrust the reply: drop out-of-range lines, cap list lengths, clamp numbers.
+3. Wire it into `Swarm`, accept it as a key in `models`, and count its outcomes in `stats`.
+4. Test it with `araxy.llm.ScriptedModel`, including malformed, out-of-range and hostile replies,
+   and code that tries to instruct the model.
+
+Keep each step to one question a small model can answer about one unit. If a step needs a long
+explanation, it is probably two steps.
+
+## Adding a provider
+
+A provider is any object that satisfies `llm.ChatModel`:
+
+- a `name` attribute;
+- `complete(system, user, *, json_mode=False, max_tokens=2000, temperature=0.0) -> Completion`,
+  returning the reply text and token counts (0 when unknown);
+- safe to call from several threads at once;
+- raises `LLMError` when the model cannot be reached or gives no usable answer, without the
+  credentials in the message.
+
+Put it in its own module (for example `llm_<name>.py`), standard library only. Nothing outside a
+provider module may assume a particular vendor. A provider can be passed straight to `Swarm`, or
+to `cli.main(model=...)`; making it selectable from the command line means changing `cli.py`,
+whose contract reads the model configuration from the `ARAXY_*` variables. Test it without
+reaching the internet and without waiting: `tests/test_llm_openai.py` runs a fake server on
+127.0.0.1 and injects `sleep` so retries take no time.

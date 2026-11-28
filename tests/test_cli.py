@@ -1,0 +1,807 @@
+"""Tests for the `araxy` command line. The swarm is replaced by a fake; no model is ever called."""
+from __future__ import annotations
+
+import copy
+import json
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from araxy import cli
+from araxy.llm import ChatModel, ScriptedModel
+from araxy.llm_openai import OpenAICompatModel
+from araxy.types import Evidence, Finding, ScanResult, Unit
+
+SECRET = "sk-test-SECRET-0123456789"
+
+APP = '''import subprocess
+
+
+def run(request):
+    cmd = request.args["cmd"]
+    return subprocess.run(cmd, shell=True)
+
+
+def helper(x):
+    return x + 1
+'''
+
+ADDED = '''
+
+def lookup(db, request):
+    name = request.args["name"]
+    return db.execute("SELECT * FROM users WHERE name = '" + name + "'")
+'''
+
+
+def finding(severity: str = "high", *, file: str = "app.py", line: int = 6, title: str = "Command injection") -> Finding:
+    return Finding(
+        id="ARX-1",
+        title=title,
+        cwe="CWE-78",
+        severity=severity,  # type: ignore[arg-type]
+        confidence=0.9,
+        file=file,
+        line=line,
+        end_line=line,
+        description="User input reaches a shell.",
+        impact="Remote command execution.",
+        reproduction="Send a cmd parameter containing shell metacharacters.",
+        fix="Pass an argument list and drop shell=True.",
+        evidence=[Evidence(file=file, line=line, quote="return subprocess.run(cmd, shell=True)")],
+    )
+
+
+class FakeSwarm:
+    """Stands in for araxy.swarm.Swarm: records what it was given and returns a prepared result."""
+
+    result: ScanResult = ScanResult()
+    events: Sequence[tuple[str, dict[str, Any]]] = ()
+    instances: list["FakeSwarm"] = []
+
+    def __init__(self, model: ChatModel, **kwargs: Any):
+        self.model = model
+        self.kwargs = kwargs
+        self.units: list[Unit] = []
+        type(self).instances.append(self)
+
+    def scan(self, units: Sequence[Unit]) -> ScanResult:
+        self.units = list(units)
+        on_event = self.kwargs.get("on_event")
+        for kind, data in self.events:
+            assert on_event is not None
+            on_event(kind, data)
+        return copy.deepcopy(self.result)
+
+
+@pytest.fixture
+def swarm(monkeypatch: pytest.MonkeyPatch) -> type[FakeSwarm]:
+    fake = type("Fake", (FakeSwarm,), {"result": ScanResult(stats={"units": 1}), "events": (), "instances": []})
+    monkeypatch.setattr(cli, "Swarm", fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for name in ("ARAXY_API_KEY", "ARAXY_MODEL", "ARAXY_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / ".gitconfig"))
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "app.py").write_text(APP)
+    (root / "README.txt").write_text("not source\n")
+    return root
+
+
+def run(argv: Sequence[str], model: ChatModel | None = None) -> int:
+    return cli.main(list(argv), model=model if model is not None else ScriptedModel([]))
+
+
+def git(root: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A git repo: `base` holds app.py; HEAD (branch feature) adds a vulnerable function at lines 12-15."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    (root / "app.py").write_text(APP)
+    git(root, "add", "app.py")
+    git(root, "commit", "-q", "-m", "base")
+    git(root, "tag", "base")
+    git(root, "checkout", "-q", "-b", "feature")
+    (root / "app.py").write_text(APP + ADDED)
+    git(root, "commit", "-q", "-am", "add lookup")
+    return root
+
+
+# --- scan: exit codes -------------------------------------------------------------------------
+
+
+def test_scan_clean_exits_0_and_writes_markdown(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", str(project)]) == 0
+    out, err = capsys.readouterr()
+    assert out.startswith("# Araxy security review")
+    assert "No vulnerabilities found" in out
+    assert "reviewing" in err  # progress goes to stderr only
+    assert "reviewing" not in out
+
+
+def test_scan_wires_files_units_symbols_and_options(swarm: type[FakeSwarm], project: Path) -> None:
+    model = ScriptedModel([])
+    code = run(["scan", str(project), "--concurrency", "3", "--min-confidence", "0.75",
+                "--max-calls", "40", "--max-tokens", "5000"], model=model)
+    assert code == 0
+    (instance,) = swarm.instances
+    assert instance.model is model
+    assert set(instance.kwargs["files"]) == {"app.py"}
+    assert instance.kwargs["files"]["app.py"] == APP
+    assert instance.kwargs["concurrency"] == 3
+    assert instance.kwargs["min_confidence"] == 0.75
+    assert instance.kwargs["budget"].max_calls == 40
+    assert instance.kwargs["budget"].max_tokens == 5000
+    assert len(instance.kwargs["symbols"]) >= 2  # run and helper are indexed
+    assert instance.units and all(u.file == "app.py" for u in instance.units)
+    covered = set()
+    for unit in instance.units:
+        covered.update(range(unit.start_line, unit.end_line + 1))
+    assert {4, 5, 6, 9, 10} <= covered
+
+
+def test_scan_defaults_for_concurrency_and_confidence(swarm: type[FakeSwarm], project: Path) -> None:
+    assert run(["scan", str(project)]) == 0
+    kwargs = swarm.instances[0].kwargs
+    assert kwargs["concurrency"] == 8
+    assert kwargs["min_confidence"] == 0.6
+    assert kwargs["budget"].max_calls is None and kwargs["budget"].max_tokens is None
+
+
+def test_scan_default_path_is_current_directory(swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(project)
+    assert run(["scan"]) == 0
+    assert set(swarm.instances[0].kwargs["files"]) == {"app.py"}
+
+
+@pytest.mark.parametrize(
+    ("severity", "fail_on", "expected"),
+    [
+        ("high", None, 1),
+        ("critical", None, 1),
+        ("medium", None, 0),
+        ("low", None, 0),
+        ("info", None, 0),
+        ("medium", "medium", 1),
+        ("low", "low", 1),
+        ("info", "low", 0),
+        ("high", "critical", 0),
+        ("critical", "critical", 1),
+        ("critical", "never", 0),
+    ],
+)
+def test_fail_on_threshold(
+    swarm: type[FakeSwarm], project: Path, severity: str, fail_on: str | None, expected: int
+) -> None:
+    swarm.result = ScanResult(findings=[finding(severity)])
+    argv = ["scan", str(project), "-q"] + (["--fail-on", fail_on] if fail_on else [])
+    assert run(argv) == expected
+
+
+def test_unknown_severity_from_a_model_does_not_fail(swarm: type[FakeSwarm], project: Path) -> None:
+    swarm.result = ScanResult(findings=[finding("apocalyptic")])
+    assert run(["scan", str(project), "-q", "--fail-on", "low", "--format", "json"]) == 0
+
+
+def test_errors_without_failing_findings_exit_3(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(errors=["app.py:1-10: model timed out"])
+    assert run(["scan", str(project), "-q"]) == 3
+    assert "model timed out" in capsys.readouterr().err
+
+
+def test_budget_exhausted_exits_3(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(budget_exhausted=True)
+    assert run(["scan", str(project), "-q", "--max-calls", "1"]) == 3
+    assert "budget" in capsys.readouterr().err
+
+
+def test_failing_finding_beats_errors(swarm: type[FakeSwarm], project: Path) -> None:
+    swarm.result = ScanResult(findings=[finding("high")], errors=["x: boom"], budget_exhausted=True)
+    assert run(["scan", str(project), "-q"]) == 1
+
+
+def test_low_finding_with_errors_exits_3(swarm: type[FakeSwarm], project: Path) -> None:
+    swarm.result = ScanResult(findings=[finding("low")], errors=["x: boom"])
+    assert run(["scan", str(project), "-q"]) == 3
+
+
+def test_empty_directory_scans_nothing(swarm: type[FakeSwarm], tmp_path: Path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert run(["scan", str(empty), "-q"]) == 0
+    assert swarm.instances[0].units == []
+
+
+# --- formats and output ------------------------------------------------------------------------
+
+
+def test_markdown_report_lists_finding(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[finding("high")])
+    assert run(["scan", str(project), "-q"]) == 1
+    out = capsys.readouterr().out
+    assert "Command injection" in out
+    assert "app.py:6" in out
+    assert "**Target:**" in out and project.name in out
+
+
+def test_json_format(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[finding("medium")], stats={"units": 2})
+    assert run(["scan", str(project), "-q", "--format", "json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["findings"][0]["title"] == "Command injection"
+    assert data["stats"]["units"] == 2
+    assert "araxy_version" in data
+
+
+def test_sarif_format(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[finding("high")])
+    assert run(["scan", str(project), "-q", "--format", "sarif"]) == 1
+    log = json.loads(capsys.readouterr().out)
+    assert log["version"] == "2.1.0"
+    (result,) = log["runs"][0]["results"]
+    assert result["ruleId"] == "CWE-78"
+    assert result["level"] == "error"
+
+
+def test_bad_format_is_usage_error(swarm: type[FakeSwarm], project: Path) -> None:
+    assert run(["scan", str(project), "--format", "html"]) == 2
+    assert swarm.instances == []
+
+
+def test_output_file(swarm: type[FakeSwarm], project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[finding("high")])
+    target = tmp_path / "report.json"
+    assert run(["scan", str(project), "-q", "--format", "json", "--output", str(target)]) == 1
+    assert json.loads(target.read_text())["findings"][0]["cwe"] == "CWE-78"
+    assert capsys.readouterr().out == ""
+
+
+def test_output_into_missing_directory_is_usage_error(
+    swarm: type[FakeSwarm], project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(["scan", str(project), "-q", "--output", str(tmp_path / "nope" / "r.md")]) == 2
+    assert "nope" in capsys.readouterr().err
+
+
+def test_quiet_silences_progress(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.events = (("unit_done", {"unit_id": "app.py:1-10"}),)
+    assert run(["scan", str(project), "--quiet"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_progress_events_go_to_stderr(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.events = (
+        ("unit_start", {"unit_id": "app.py:1-10"}),
+        ("unit_done", {"unit_id": "app.py:1-10"}),
+        ("finding", {"finding": finding()}),
+        ("error", {"message": "app.py:1-10: bad reply"}),
+        ("something_new", {"x": 1}),
+    )
+    assert run(["scan", str(project)]) == 0
+    out, err = capsys.readouterr()
+    assert "[1/" in err and "reviewed app.py:1-10" in err
+    assert "finding: Command injection" in err
+    assert "bad reply" in err
+    assert "[1/" not in out and "finding:" not in out
+
+
+def test_progress_strips_terminal_escapes(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.events = (("finding", {"finding": finding(title="evil\x1b]0;pwned\x07\x1b[2J title")}),)
+    swarm.result = ScanResult(errors=["u: \x1b[31mred\x1b[0m\rline"])
+    assert run(["scan", str(project)]) == 3
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and "\x07" not in err and "\r" not in err
+    assert "title" in err and "red" in err
+
+
+# --- dry run -----------------------------------------------------------------------------------
+
+
+def forbid_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a model must not be constructed in a dry run")
+
+    monkeypatch.setattr(cli, "OpenAICompatModel", type("NoModel", (), {"__init__": boom, "from_env": staticmethod(boom)}))
+    monkeypatch.setattr(cli, "Swarm", boom)
+
+
+def test_dry_run_lists_files_and_units_without_a_model(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forbid_models(monkeypatch)
+    assert cli.main(["scan", str(project), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "app.py" in out
+    assert "README.txt" not in out
+    assert "1 files" in out
+    assert "no upper bound without --max-calls" in out
+
+
+def test_dry_run_with_max_calls_gives_upper_bound(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forbid_models(monkeypatch)
+    assert cli.main(["scan", str(project), "--dry-run", "--max-calls", "25"]) == 0
+    assert "at most 25" in capsys.readouterr().out
+
+
+def test_dry_run_json(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    forbid_models(monkeypatch)
+    assert cli.main(["scan", str(project), "--dry-run", "--format", "json", "--max-calls", "0"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["files"] == ["app.py"]
+    assert data["units"] and data["units"][0]["file"] == "app.py"
+    assert data["max_model_calls"] == 0
+    assert data["min_model_calls"] == 0
+
+
+def test_dry_run_to_output_file(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    forbid_models(monkeypatch)
+    target = tmp_path / "plan.txt"
+    assert cli.main(["scan", str(project), "--dry-run", "--output", str(target)]) == 0
+    assert "app.py" in target.read_text()
+
+
+def test_dry_run_escapes_hostile_file_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    forbid_models(monkeypatch)
+    root = tmp_path / "hostile"
+    root.mkdir()
+    (root / "evil\x1b[2Jname.py").write_text("def f(x):\n    return x\n")
+    assert cli.main(["scan", str(root), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "name.py" in out
+
+
+def test_dry_run_needs_no_environment(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    forbid_models(monkeypatch)
+    assert cli.main(["scan", str(project), "--dry-run"]) == 0
+
+
+# --- configuration -----------------------------------------------------------------------------
+
+
+def test_missing_environment_variables_exit_2(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["scan", str(project)]) == 2
+    err = capsys.readouterr().err
+    assert "ARAXY_BASE_URL" in err and "ARAXY_MODEL" in err
+    assert swarm.instances == []
+
+
+def test_one_missing_variable_is_named(
+    swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "http://localhost:8000/v1")
+    assert cli.main(["scan", str(project)]) == 2
+    err = capsys.readouterr().err
+    assert "ARAXY_MODEL" in err and "ARAXY_BASE_URL" not in err
+
+
+def test_model_from_environment(swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "http://localhost:8000/v1")
+    monkeypatch.setenv("ARAXY_MODEL", "small-coder")
+    monkeypatch.setenv("ARAXY_API_KEY", SECRET)
+    assert cli.main(["scan", str(project), "-q"]) == 0
+    model = swarm.instances[0].model
+    assert isinstance(model, OpenAICompatModel)
+    assert model.name == "small-coder"
+
+
+def test_flags_override_environment(swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "http://wrong.invalid/v1")
+    monkeypatch.setenv("ARAXY_MODEL", "env-model")
+    assert cli.main(["scan", str(project), "-q", "--model", "flag-model", "--base-url", "http://127.0.0.1:9/v1"]) == 0
+    model = swarm.instances[0].model
+    assert model.name == "flag-model"
+    assert "127.0.0.1:9" in repr(model)
+
+
+def test_flags_alone_are_enough(swarm: type[FakeSwarm], project: Path) -> None:
+    assert cli.main(["scan", str(project), "-q", "--model", "m", "--base-url", "http://127.0.0.1:9/v1"]) == 0
+
+
+def test_invalid_base_url_exits_2(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["scan", str(project), "--model", "m", "--base-url", "ftp://host/v1"]) == 2
+    assert "base_url" in capsys.readouterr().err
+
+
+def test_injected_model_ignores_environment(swarm: type[FakeSwarm], project: Path) -> None:
+    model = ScriptedModel([])
+    assert cli.main(["scan", str(project), "-q"], model=model) == 0
+    assert swarm.instances[0].model is model
+
+
+# --- usage errors ------------------------------------------------------------------------------
+
+
+def test_bad_path_exits_2(swarm: type[FakeSwarm], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", str(tmp_path / "does-not-exist")]) == 2
+    assert "does-not-exist" in capsys.readouterr().err
+    assert swarm.instances == []
+
+
+def test_path_that_is_a_file_exits_2(swarm: type[FakeSwarm], project: Path) -> None:
+    assert run(["scan", str(project / "app.py")]) == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["frobnicate"],
+        ["scan", "--max-calls", "lots"],
+        ["scan", "--max-calls", "-1"],
+        ["scan", "--max-tokens", "1.5"],
+        ["scan", "--concurrency", "0"],
+        ["scan", "--min-confidence", "1.5"],
+        ["scan", "--min-confidence", "nan"],
+        ["scan", "--min-confidence", "-0.1"],
+        ["scan", "--fail-on", "info"],
+        ["scan", "a", "b"],
+        ["scan", "--max"],  # no abbreviations
+        ["pr"],  # --base is required
+        ["bench"],  # the cases file is required
+    ],
+)
+def test_usage_errors_exit_2(swarm: type[FakeSwarm], argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(argv) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "usage" in err
+    assert swarm.instances == []
+
+
+def test_help_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["--help"]) == 0
+    assert "ARAXY_API_KEY" in capsys.readouterr().out
+    assert run(["scan", "--help"]) == 0
+    assert "--fail-on" in capsys.readouterr().out
+
+
+def test_version_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["--version"]) == 0
+    assert "araxy" in capsys.readouterr().out
+
+
+# --- the API key -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["scan", "--api-key", SECRET],
+        ["scan", f"--api-key={SECRET}"],
+        ["scan", ".", "--key", SECRET],
+        ["pr", "--base", "main", "--token", SECRET],
+        ["bench", "cases.json", f"--openai-api-key={SECRET}"],
+        ["scan", "--api", SECRET],
+    ],
+)
+def test_api_key_is_never_a_flag_and_never_echoed(
+    swarm: type[FakeSwarm], argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(argv) == 2
+    out, err = capsys.readouterr()
+    assert SECRET not in out and SECRET not in err
+    assert "unrecognized" in err
+    assert swarm.instances == []
+
+
+def test_key_flag_hint_points_at_environment(swarm: type[FakeSwarm], capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", "--api-key", SECRET]) == 2
+    assert "ARAXY_API_KEY" in capsys.readouterr().err
+
+
+def test_parser_has_no_key_option() -> None:
+    parser = cli._build_parser()
+    subparsers = [a for a in parser._actions if isinstance(a, cli.argparse._SubParsersAction)]
+    for sub in [parser, *subparsers[0].choices.values()]:
+        for action in sub._actions:
+            for option in action.option_strings:
+                assert "key" not in option and "token" not in option.replace("tokens", "")
+
+
+def test_api_key_redacted_from_stderr(
+    swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ARAXY_API_KEY", SECRET)
+    swarm.events = (("error", {"message": f"server said bad key {SECRET}"}),)
+    swarm.result = ScanResult(errors=[f"app.py:1-10: Authorization: Bearer {SECRET}"])
+    assert run(["scan", str(project)]) == 3
+    out, err = capsys.readouterr()
+    assert SECRET not in err and SECRET not in out
+    assert "[redacted]" in err
+
+
+def test_api_key_redacted_from_report_file(
+    swarm: type[FakeSwarm], project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ARAXY_API_KEY", SECRET)
+    swarm.result = ScanResult(findings=[finding("low", title=f"leaked {SECRET}")], errors=[f"u: key {SECRET}"])
+    for fmt in ("markdown", "json", "sarif"):
+        target = tmp_path / f"report.{fmt}"
+        assert run(["scan", str(project), "-q", "--format", fmt, "--output", str(target)]) == 3
+        assert SECRET not in target.read_text()
+
+
+def test_awkward_api_key_redacted_before_escaping(
+    swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = 'sk_live_"a|b*c\\d`e'
+    monkeypatch.setenv("ARAXY_API_KEY", key)
+    leaked = finding("low", title=f"t {key}")
+    leaked.description = leaked.impact = leaked.fix = leaked.reproduction = f"x {key} y"
+    leaked.trace = [f"step {key}"]
+    leaked.evidence = [Evidence(file="app.py", line=6, quote=f"k = '{key}'")]
+    swarm.result = ScanResult(findings=[leaked], errors=[f"u: {key}"])
+    for fmt in ("markdown", "json", "sarif"):
+        assert run(["scan", str(project), "--format", fmt]) == 3
+        out, err = capsys.readouterr()
+        for fragment in ("live", "a|b", "a\\|b", "c\\\\d"):
+            assert fragment not in out and fragment not in err
+        assert "redacted" in out or fmt == "sarif"
+
+
+def test_api_key_never_printed_with_real_model(
+    swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ARAXY_API_KEY", SECRET)
+    monkeypatch.setenv("ARAXY_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("ARAXY_MODEL", "m")
+    for fmt in ("markdown", "json", "sarif"):
+        assert cli.main(["scan", str(project), "--format", fmt]) == 0
+        out, err = capsys.readouterr()
+        assert SECRET not in out and SECRET not in err
+
+
+# --- pr mode -----------------------------------------------------------------------------------
+
+
+def test_pr_reviews_only_touched_units(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["pr", str(repo), "--base", "base", "-q"]) == 0
+    units = swarm.instances[0].units
+    assert units
+    assert all(u.end_line >= 12 for u in units)  # every unit overlaps the added lines 12-15
+    assert set(swarm.instances[0].kwargs["files"]) == {"app.py"}
+    assert "base...HEAD" in capsys.readouterr().out
+
+
+def test_pr_marks_and_counts_only_introduced_findings(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    old = finding("critical", line=6, title="Old injection")
+    swarm.result = ScanResult(findings=[old])
+    assert run(["pr", str(repo), "--base", "base", "-q", "--format", "json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["findings"][0]["introduced_by_change"] is False
+
+    new = finding("high", line=15, title="SQL injection")
+    swarm.result = ScanResult(findings=[old, new])
+    assert run(["pr", str(repo), "--base", "base", "-q", "--format", "json"]) == 1
+    marks = {f["title"]: f["introduced_by_change"] for f in json.loads(capsys.readouterr().out)["findings"]}
+    assert marks == {"Old injection": False, "SQL injection": True}
+
+
+def test_pr_with_explicit_head(swarm: type[FakeSwarm], repo: Path) -> None:
+    assert run(["pr", str(repo), "--base", "main", "--head", "feature", "-q"]) == 0
+    assert swarm.instances[0].units
+
+
+def test_pr_with_no_changes_reviews_nothing(swarm: type[FakeSwarm], repo: Path) -> None:
+    assert run(["pr", str(repo), "--base", "HEAD", "-q"]) == 0
+    assert swarm.instances[0].units == []
+
+
+def test_pr_head_not_checked_out_exits_2(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["pr", str(repo), "--base", "base", "--head", "main"]) == 2
+    assert "check it out" in capsys.readouterr().err
+    assert swarm.instances == []
+
+
+def test_pr_unknown_ref_exits_2(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["pr", str(repo), "--base", "no-such-branch"]) == 2
+    assert "git" in capsys.readouterr().err
+    assert swarm.instances == []
+
+
+@pytest.mark.parametrize("ref", ["--output=/tmp/x", "-x", "main stuff", "main\nx"])
+def test_pr_hostile_ref_exits_2(swarm: type[FakeSwarm], repo: Path, ref: str) -> None:
+    assert run(["pr", str(repo), f"--base={ref}"]) == 2
+    assert swarm.instances == []
+
+
+def test_pr_outside_git_exits_2(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["pr", str(project), "--base", "main"]) == 2
+    assert "git" in capsys.readouterr().err
+
+
+def test_pr_in_a_subdirectory_maps_paths(swarm: type[FakeSwarm], repo: Path) -> None:
+    sub = repo / "svc"
+    sub.mkdir()
+    (sub / "api.py").write_text("def ok(x):\n    return x\n")
+    git(repo, "add", "svc/api.py")
+    git(repo, "commit", "-q", "-m", "svc")
+    git(repo, "tag", "svc-base")
+    (sub / "api.py").write_text("def ok(x):\n    return x\n\n\ndef bad(request):\n    return eval(request.args['q'])\n")
+    git(repo, "commit", "-q", "-am", "bad")
+    assert run(["pr", str(sub), "--base", "svc-base", "-q"]) == 0
+    units = swarm.instances[0].units
+    assert units and {u.file for u in units} == {"api.py"}
+    assert all(u.end_line >= 5 for u in units)
+
+
+def test_pr_dry_run(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    forbid_models(monkeypatch)
+    assert cli.main(["pr", str(repo), "--base", "base", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "touch the change" in out
+    assert "app.py" in out
+
+
+# --- include / exclude -------------------------------------------------------------------------
+
+
+def test_include_and_exclude(swarm: type[FakeSwarm], project: Path) -> None:
+    (project / "lib").mkdir()
+    (project / "lib" / "util.py").write_text("def u(x):\n    return x\n")
+    assert run(["scan", str(project), "-q", "--exclude", "app.py"]) == 0
+    assert set(swarm.instances[-1].kwargs["files"]) == {"lib/util.py"}
+    assert run(["scan", str(project), "-q", "--include", "lib/*", "--include", "app.py", "--exclude", "app.py"]) == 0
+    assert set(swarm.instances[-1].kwargs["files"]) == {"lib/util.py"}
+    assert run(["scan", str(project), "-q", "--include", "*.go"]) == 0
+    assert swarm.instances[-1].kwargs["files"] == {}
+
+
+# --- bench -------------------------------------------------------------------------------------
+
+
+def write_cases(path: Path, repo: str, cases: list[dict[str, Any]] | None = None) -> Path:
+    payload = {
+        "cases": cases
+        if cases is not None
+        else [
+            {
+                "id": "CVE-2099-0001",
+                "repo": repo,
+                "base": "base",
+                "head": "HEAD",
+                "expected": [{"file": "app.py", "start_line": 14, "end_line": 15, "cwe": "CWE-89"}],
+            }
+        ]
+    }
+    path.write_text(json.dumps(payload))
+    return path
+
+
+def bench_finding() -> Finding:
+    f = finding("high", line=15, title="SQL injection")
+    f.cwe = "CWE-89"
+    return f
+
+
+def test_bench_scores_cases(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[bench_finding()])
+    cases = write_cases(tmp_path / "cases.json", str(repo))
+    assert run(["bench", str(cases), "-q"]) == 0
+    out = capsys.readouterr().out
+    assert "CVE-2099-0001" in out
+    assert swarm.instances[0].units and all(u.end_line >= 12 for u in swarm.instances[0].units)
+
+
+def test_bench_relative_repo_and_json(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[bench_finding()])
+    cases = write_cases(tmp_path / "cases.json", "repo")
+    assert run(["bench", str(cases), "-q", "--format", "json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    (score,) = data["cases"]
+    assert score["case_id"] == "CVE-2099-0001"
+    assert score["found"] == 1 and score["solved"] is True
+    assert data["totals"]["recall"] == 1.0
+
+
+def test_bench_shares_one_budget_and_model(swarm: type[FakeSwarm], repo: Path, tmp_path: Path) -> None:
+    case = {"repo": str(repo), "base": "base", "head": "HEAD",
+            "expected": [{"file": "app.py", "start_line": 14, "end_line": 15}]}
+    cases = write_cases(tmp_path / "cases.json", "", [{"id": "a", **case}, {"id": "b", **case}])
+    model = ScriptedModel([])
+    assert run(["bench", str(cases), "-q", "--max-calls", "9"], model=model) == 0
+    first, second = swarm.instances
+    assert first.model is model and second.model is model
+    assert first.kwargs["budget"] is second.kwargs["budget"]
+
+
+def test_bench_case_error_exits_3(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cases = write_cases(
+        tmp_path / "cases.json",
+        "",
+        [{"id": "broken", "repo": str(tmp_path / "missing"), "base": "a", "head": "b",
+          "expected": [{"file": "x.py", "start_line": 1, "end_line": 1}]}],
+    )
+    assert run(["bench", str(cases), "-q"]) == 3
+    out, err = capsys.readouterr()
+    assert "broken" in out
+    assert "broken" in err
+
+
+def test_bench_scan_errors_exit_3(swarm: type[FakeSwarm], repo: Path, tmp_path: Path) -> None:
+    swarm.result = ScanResult(findings=[bench_finding()], errors=["u: boom"])
+    assert run(["bench", str(write_cases(tmp_path / "cases.json", str(repo))), "-q"]) == 3
+
+
+@pytest.mark.parametrize("content", ["not json", '{"cases": [{"id": 1}]}', '{"cases": []}x'])
+def test_bench_bad_cases_file_exits_2(swarm: type[FakeSwarm], tmp_path: Path, content: str) -> None:
+    cases = tmp_path / "cases.json"
+    cases.write_text(content)
+    assert run(["bench", str(cases)]) == 2
+    assert swarm.instances == []
+
+
+def test_bench_missing_cases_file_exits_2(swarm: type[FakeSwarm], tmp_path: Path) -> None:
+    assert run(["bench", str(tmp_path / "nope.json")]) == 2
+
+
+def test_bench_rejects_sarif(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["bench", str(write_cases(tmp_path / "cases.json", str(repo))), "--format", "sarif"]) == 2
+    assert "sarif" in capsys.readouterr().err
+
+
+def test_bench_needs_environment(swarm: type[FakeSwarm], repo: Path, tmp_path: Path) -> None:
+    assert cli.main(["bench", str(write_cases(tmp_path / "cases.json", str(repo)))]) == 2
+    assert swarm.instances == []
+
+
+def test_bench_dry_run(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    forbid_models(monkeypatch)
+    cases = write_cases(tmp_path / "cases.json", str(repo))
+    assert cli.main(["bench", str(cases), "--dry-run"]) == 0
+    assert "CVE-2099-0001" in capsys.readouterr().out
+    assert cli.main(["bench", str(cases), "--dry-run", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["cases"][0]["target"] == "CVE-2099-0001"
+
+
+def test_bench_output_file(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    swarm.result = ScanResult(findings=[bench_finding()])
+    target = tmp_path / "bench.txt"
+    assert run(["bench", str(write_cases(tmp_path / "cases.json", str(repo))), "-q", "--output", str(target)]) == 0
+    assert "CVE-2099-0001" in target.read_text()
+    assert capsys.readouterr().out == ""
+
+
+# --- the swarm stub's contract -----------------------------------------------------------------
+
+
+def test_fake_matches_swarm_signature() -> None:
+    import inspect
+
+    from araxy.swarm import Swarm
+
+    params = inspect.signature(Swarm.__init__).parameters
+    for name in ("files", "symbols", "budget", "concurrency", "min_confidence", "on_event"):
+        assert params[name].kind is inspect.Parameter.KEYWORD_ONLY

@@ -1,4 +1,4 @@
-"""The swarm: every unit of code goes down a line of specialists, many units at once. STUB.
+"""The swarm: every unit of code goes down a line of specialists, many units at once.
 
 unit -> SurfaceAgent -> entry points
      -> TracerAgent (per entry point; may ask for definitions, fetched from SymbolIndex)
@@ -9,16 +9,43 @@ then dedupe across units.
 """
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .budget import Budget
-from .llm import ChatModel
+from .agents.hypothesis import HypothesisAgent
+from .agents.reporter import ReporterAgent
+from .agents.skeptic import SkepticAgent
+from .agents.surface import SurfaceAgent
+from .agents.tracer import TracerAgent, TraceResult
+from .budget import Budget, BudgetExceeded
+from .dedupe import dedupe
+from .evidence import verify_all
+from .llm import ChatModel, LLMError
 from .symbols import SymbolIndex
-from .types import ScanResult, Unit
+from .types import EntryPoint, Finding, ScanResult, Snippet, Unit
 
 # on_event(kind, data): kind is one of "unit_start", "unit_done", "finding", "error".
+# data always has "unit_id" (str). "finding" adds "finding" (Finding) and "title" (str);
+# "error" adds "message" (str); "unit_done" adds "findings" (int, before de-duplication).
 EventHandler = Callable[[str, dict[str, Any]], None]
+
+STEPS = ("surface", "tracer", "hypothesis", "skeptic", "reporter")
+_COUNTERS = ("entry_points", "flows", "hypotheses", "confirmed", "refuted", "uncertain", "dropped_evidence")
+_SNIPPETS_PER_NEED = 2
+
+
+@dataclass
+class _Outcome:
+    """What reviewing one unit produced."""
+
+    findings: list[Finding] = field(default_factory=list)
+    counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(_COUNTERS, 0))
+    error: str = ""
+    budget_exhausted: bool = False
 
 
 class Swarm:
@@ -40,6 +67,10 @@ class Swarm:
     - Never executes or imports the code under review.
     - Deterministic output: findings are deduped and ranked (araxy.dedupe.dedupe) regardless of
       thread timing.
+
+    Stats: "confirmed" counts verdicts that became findings (before de-duplication); a
+    "confirmed" verdict below min_confidence or with no surviving evidence counts as
+    "uncertain"; "dropped_evidence" counts quotes that were not found in the files.
     """
 
     def __init__(
@@ -56,8 +87,146 @@ class Swarm:
         max_context_snippets: int = 6,
         on_event: EventHandler | None = None,
     ):
-        raise NotImplementedError
+        unknown = sorted(set(models or {}) - set(STEPS))
+        if unknown:
+            raise ValueError(f"unknown step name(s) in models: {', '.join(unknown)}; expected {', '.join(STEPS)}")
+        if concurrency < 1:
+            raise ValueError("concurrency must be at least 1")
+        self.files = dict(files)
+        self.symbols = symbols
+        self.budget = budget if budget is not None else Budget()
+        self.concurrency = concurrency
+        self.min_confidence = min_confidence
+        self.max_context_rounds = max(0, max_context_rounds)
+        self.max_context_snippets = max(0, max_context_snippets)
+        self._on_event = on_event
+        self._event_lock = threading.Lock()
+        chosen = {step: (models or {}).get(step, model) for step in STEPS}
+        self.surface = SurfaceAgent(chosen["surface"], self.budget)
+        self.tracer = TracerAgent(chosen["tracer"], self.budget)
+        self.hypothesis = HypothesisAgent(chosen["hypothesis"], self.budget)
+        self.skeptic = SkepticAgent(chosen["skeptic"], self.budget)
+        self.reporter = ReporterAgent(chosen["reporter"], self.budget)
 
     def scan(self, units: Sequence[Unit]) -> ScanResult:
         """Review every unit and return the merged result with stats filled in (see ScanResult)."""
-        raise NotImplementedError
+        started = time.monotonic()
+        before = self.budget.summary()
+        outcomes: dict[int, _Outcome] = {}
+        stop = threading.Event()
+        queue = iter(enumerate(units))
+        with ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy") as pool:
+            pending: dict[Future[_Outcome], int] = {}
+
+            def fill() -> None:
+                while not stop.is_set() and len(pending) < self.concurrency:
+                    item = next(queue, None)
+                    if item is None:
+                        return
+                    pending[pool.submit(self._review, item[1], stop)] = item[0]
+
+            fill()
+            while pending:
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    index = pending.pop(future)
+                    outcome = future.result()
+                    outcomes[index] = outcome
+                    if outcome.budget_exhausted:
+                        stop.set()
+                fill()
+
+        ordered = [outcomes[i] for i in sorted(outcomes)]
+        after = self.budget.summary()
+        stats: dict[str, Any] = {"units": len(ordered)}
+        for name in _COUNTERS:
+            stats[name] = sum(o.counts[name] for o in ordered)
+        errors = [o.error for o in ordered if o.error]
+        stats["errors"] = len(errors)
+        for name in ("llm_calls", "prompt_tokens", "completion_tokens"):
+            stats[name] = after[name] - before[name]
+        stats["seconds"] = round(time.monotonic() - started, 3)
+        return ScanResult(
+            findings=dedupe([f for o in ordered for f in o.findings]),
+            stats=stats,
+            errors=errors,
+            budget_exhausted=any(o.budget_exhausted for o in ordered) or (stop.is_set() and len(ordered) < len(units)),
+        )
+
+    # -- one unit -----------------------------------------------------------------------------
+
+    def _emit(self, kind: str, data: dict[str, Any]) -> None:
+        if self._on_event is None:
+            return
+        with self._event_lock:
+            try:
+                self._on_event(kind, data)
+            except Exception:  # noqa: BLE001 - a broken progress printer must not stop the scan
+                pass
+
+    def _review(self, unit: Unit, stop: threading.Event) -> _Outcome:
+        outcome = _Outcome()
+        self._emit("unit_start", {"unit_id": unit.id})
+        try:
+            if stop.is_set():
+                raise BudgetExceeded("budget spent before this unit started")
+            for entry in self.surface.run(unit):
+                outcome.counts["entry_points"] += 1
+                self._follow(unit, entry, outcome)
+        except BudgetExceeded:
+            outcome.budget_exhausted = True
+        except LLMError as exc:
+            outcome.error = f"{unit.id}: {exc}"
+            self._emit("error", {"unit_id": unit.id, "message": outcome.error})
+        self._emit("unit_done", {"unit_id": unit.id, "findings": len(outcome.findings)})
+        return outcome
+
+    def _trace(self, unit: Unit, entry: EntryPoint) -> tuple[TraceResult, list[Snippet]]:
+        """Trace one entry point, fetching definitions the tracer asks for in bounded rounds."""
+        context: list[Snippet] = []
+        result = self.tracer.run(unit, entry, context)
+        rounds = 0
+        while (
+            self.symbols is not None
+            and result.needs
+            and rounds < self.max_context_rounds
+            and len(context) < self.max_context_snippets
+        ):
+            rounds += 1
+            added = False
+            for need in result.needs:
+                for snippet in self.symbols.lookup(need, limit=_SNIPPETS_PER_NEED, prefer_file=unit.file):
+                    if len(context) >= self.max_context_snippets:
+                        break
+                    if snippet.file == unit.file and snippet.start_line >= unit.start_line and snippet.end_line <= unit.end_line:
+                        continue  # already visible in the unit
+                    if any(s.file == snippet.file and s.start_line == snippet.start_line for s in context):
+                        continue
+                    context.append(snippet)
+                    added = True
+            if not added:
+                break
+            result = self.tracer.run(unit, entry, context)
+        return result, context
+
+    def _follow(self, unit: Unit, entry: EntryPoint, outcome: _Outcome) -> None:
+        trace, context = self._trace(unit, entry)
+        for flow in trace.flows:
+            outcome.counts["flows"] += 1
+            hypothesis = self.hypothesis.run(unit, flow, context)
+            if hypothesis is None:
+                continue
+            outcome.counts["hypotheses"] += 1
+            verdict = self.skeptic.run(unit, hypothesis, context)
+            kept, dropped = verify_all(verdict.evidence, self.files)
+            outcome.counts["dropped_evidence"] += len(dropped)
+            if verdict.status == "refuted":
+                outcome.counts["refuted"] += 1
+                continue
+            if verdict.status != "confirmed" or verdict.confidence < self.min_confidence or not kept:
+                outcome.counts["uncertain"] += 1
+                continue
+            outcome.counts["confirmed"] += 1
+            finding = self.reporter.run(unit, hypothesis, replace(verdict, evidence=tuple(kept)))
+            outcome.findings.append(finding)
+            self._emit("finding", {"unit_id": unit.id, "finding": finding, "title": finding.title})

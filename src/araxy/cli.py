@@ -1,10 +1,434 @@
-"""The `araxy` command. STUB."""
+"""The `araxy` command."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, fields, replace
+from pathlib import Path
+from typing import Any, NoReturn
+
+from . import __version__
+from .bench import BenchResult, Case, load_cases, render_bench, run_bench
+from .budget import Budget
+from .chunker import chunk_file
+from .diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, units_touching
+from .llm import ChatModel, LLMError
+from .llm_openai import OpenAICompatModel
+from .report_md import render_markdown
+from .repo import iter_source_files
+from .sarif import to_json, to_sarif
+from .scope import Scope, ScopeError
+from .swarm import Swarm
+from .symbols import SymbolIndex
+from .types import SEVERITIES, Finding, ScanResult, SourceFile, Unit
+
+EXIT_CLEAN = 0
+EXIT_FINDINGS = 1
+EXIT_USAGE = 2
+EXIT_INCOMPLETE = 3
+
+_FAIL_ON = ("critical", "high", "medium", "low", "never")
+_GIT_TIMEOUT = 60
+_KEY_ENV = "ARAXY_API_KEY"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+class _UsageError(Exception):
+    """A bad command line or configuration: exit code 2."""
+
+
+class _Parser(argparse.ArgumentParser):
+    """An ArgumentParser that raises instead of exiting, so `main` always returns a code."""
+
+    def error(self, message: str) -> NoReturn:
+        raise _UsageError(f"{self.prog}: {message}")
+
+
+@dataclass
+class _Plan:
+    """What a review would look at: the files, and the units that would go to the swarm."""
+
+    files: dict[str, str]
+    units: list[Unit]
+    total_units: int
+    sources: list[SourceFile] = field(default_factory=list)
+    changed: ChangedLines | None = None
+
+
+def _int_at_least(minimum: int) -> Callable[[str], int]:
+    """An argparse type: an integer >= minimum."""
+
+    def parse(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"expected an integer, got {text!r}") from None
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be at least {minimum}, got {value}")
+        return value
+
+    return parse
+
+
+def _fraction(text: str) -> float:
+    """An argparse type: a number from 0 to 1."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a number, got {text!r}") from None
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {text}")
+    return value
+
+
+def _build_parser() -> _Parser:
+    common = _Parser(add_help=False, allow_abbrev=False)
+    common.add_argument("--format", choices=("markdown", "json", "sarif"), default="markdown")
+    common.add_argument("--output", metavar="FILE", help="write the report here instead of stdout")
+    common.add_argument("--include", action="append", default=[], metavar="GLOB")
+    common.add_argument("--exclude", action="append", default=[], metavar="GLOB")
+    common.add_argument("--max-calls", type=_int_at_least(0), metavar="N")
+    common.add_argument("--max-tokens", type=_int_at_least(0), metavar="N")
+    common.add_argument("--concurrency", type=_int_at_least(1), default=8, metavar="N")
+    common.add_argument("--min-confidence", type=_fraction, default=0.6, metavar="F")
+    common.add_argument("--fail-on", choices=_FAIL_ON, default="high")
+    common.add_argument("--model", help="model name; overrides ARAXY_MODEL")
+    common.add_argument("--base-url", help="server URL; overrides ARAXY_BASE_URL")
+    common.add_argument("--dry-run", action="store_true", help="list what would be reviewed; no model calls")
+    common.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
+
+    parser = _Parser(
+        prog="araxy",
+        description="Review source code for vulnerabilities with a swarm of small-model agents. "
+        "The API key is read only from ARAXY_API_KEY.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--version", action="version", version=f"araxy {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="{scan,pr,bench}")
+    scan = commands.add_parser("scan", parents=[common], allow_abbrev=False, help="review every source file")
+    scan.add_argument("path", nargs="?", default=".")
+    pr = commands.add_parser("pr", parents=[common], allow_abbrev=False, help="review only what a change touched")
+    pr.add_argument("path", nargs="?", default=".")
+    pr.add_argument("--base", required=True, metavar="REF")
+    pr.add_argument("--head", default="HEAD", metavar="REF")
+    bench = commands.add_parser("bench", parents=[common], allow_abbrev=False, help="run the CVE review benchmark")
+    bench.add_argument("cases", metavar="CASES.json")
+    return parser
+
+
+def _parse(argv: Sequence[str]) -> argparse.Namespace:
+    """Parse the command line. Unknown options are reported by name only, never with their values."""
+    args, extras = _build_parser().parse_known_args(list(argv))
+    if extras:
+        names = sorted({e.split("=", 1)[0] for e in extras if e.startswith("-")})
+        shown = ", ".join(names) if names else f"{len(extras)} extra argument(s)"
+        hint = ""
+        if any("key" in n.lower() or "token" in n.lower() for n in names):
+            hint = f" (the API key is read only from the {_KEY_ENV} environment variable)"
+        raise _UsageError(f"araxy: unrecognized arguments: {shown}{hint}")
+    return args
+
+
+class _Console:
+    """Writes progress and errors to stderr: control characters removed and the API key redacted."""
+
+    def __init__(self, quiet: bool, secret: str):
+        self._quiet = quiet
+        self._secret = secret
+        self._lock = threading.Lock()
+
+    def redact(self, text: str) -> str:
+        """The text with the API key, if any, replaced."""
+        return text.replace(self._secret, "[redacted]") if self._secret else text
+
+    def clean(self, text: object) -> str:
+        """One printable line: control characters become "?" and the key is redacted."""
+        return self.redact("".join(ch if ch.isprintable() else "?" for ch in str(text)))
+
+    def error(self, text: object) -> None:
+        with self._lock:
+            sys.stderr.write(self.clean(text) + "\n")
+
+    def progress(self, text: object) -> None:
+        if not self._quiet:
+            self.error(text)
+
+
+class _Progress:
+    """The swarm's event handler: one stderr line per finished unit, finding or error."""
+
+    def __init__(self, console: _Console, total: int):
+        self._console = console
+        self._total = total
+        self._done = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, kind: str, data: dict[str, Any]) -> None:
+        if kind == "unit_done":
+            with self._lock:
+                self._done += 1
+                done = self._done
+            unit = data.get("unit_id", data.get("unit", ""))
+            self._console.progress(f"[{done}/{self._total}] reviewed {getattr(unit, 'id', unit)}")
+        elif kind == "finding":
+            finding = data.get("finding")
+            title = getattr(finding, "title", data.get("title", ""))
+            self._console.progress(f"finding: {title}")
+        elif kind == "error":
+            self._console.progress(f"error: {data.get('message', data.get('error', ''))}")
+
+
+def _git(root: Path, *args: str) -> str:
+    """Run one read-only git command in root and return its trimmed stdout; RuntimeError on failure."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_GIT_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"git {args[0]} timed out after {_GIT_TIMEOUT}s") from exc
+    except OSError as exc:
+        raise RuntimeError(f"could not run git: {exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return proc.stdout.decode("utf-8", "replace").strip()
+
+
+def _changed_lines(root: Path, base: str, head: str) -> ChangedLines:
+    """The lines base...head changed, keyed by path relative to root.
+
+    The files are read from the working tree, so it must have `head` checked out.
+    """
+    changed = parse_unified_diff(git_diff(root, base, head))
+    if _git(root, "rev-parse", "--verify", f"{head}^{{commit}}") != _git(
+        root, "rev-parse", "--verify", "HEAD^{commit}"
+    ):
+        raise RuntimeError(f"the working tree is not at {head!r}; check it out first, araxy reads files from disk")
+    prefix = _git(root, "rev-parse", "--show-prefix")
+    return {path[len(prefix):]: ranges for path, ranges in changed.items() if path.startswith(prefix)}
+
+
+def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: str) -> _Plan:
+    """Collect the files and units to review; in PR mode keep only the units the change touched."""
+    scope = Scope(path)
+    sources = list(iter_source_files(scope.root, include=args.include, exclude=args.exclude))
+    units = [unit for source in sources for unit in chunk_file(source)]
+    total = len(units)
+    changed = None
+    if base is not None:
+        changed = _changed_lines(scope.root, base, head)
+        units = units_touching(units, changed)
+    return _Plan(
+        files={s.path: s.text for s in sources},
+        units=units,
+        total_units=total,
+        sources=sources,
+        changed=changed,
+    )
+
+
+def _review(
+    plan: _Plan,
+    args: argparse.Namespace,
+    model: ChatModel,
+    budget: Budget,
+    console: _Console,
+) -> ScanResult:
+    """Run the swarm over a plan, and in PR mode mark which findings the change introduced."""
+    swarm = Swarm(
+        model,
+        files=plan.files,
+        symbols=SymbolIndex(plan.sources),
+        budget=budget,
+        concurrency=args.concurrency,
+        min_confidence=args.min_confidence,
+        on_event=_Progress(console, len(plan.units)),
+    )
+    result = swarm.scan(plan.units)
+    if plan.changed is not None:
+        mark_introduced(result.findings, plan.changed)
+    return result
+
+
+def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
+    """The model from ARAXY_* variables, with --model / --base-url taking precedence."""
+    merged = dict(env)
+    if args.model is not None:
+        merged["ARAXY_MODEL"] = args.model
+    if args.base_url is not None:
+        merged["ARAXY_BASE_URL"] = args.base_url
+    try:
+        return OpenAICompatModel.from_env(merged)
+    except LLMError as exc:
+        raise _UsageError(f"araxy: {exc}") from None
+
+
+def _call_bound(units: int, max_calls: int | None) -> str:
+    """The dry-run line about model calls."""
+    if max_calls is not None:
+        return f"model calls: at most {max_calls} (--max-calls); at least {min(units, max_calls)}"
+    return f"model calls: at least {units} (one per unit); no upper bound without --max-calls"
+
+
+def _plan_text(plan: _Plan, label: str, max_calls: int | None, console: _Console) -> str:
+    by_file: dict[str, list[Unit]] = {}
+    for unit in plan.units:
+        by_file.setdefault(unit.file, []).append(unit)
+    lines = [console.clean(label)]
+    if plan.changed is not None:
+        lines.append(f"{len(plan.units)} of {plan.total_units} units touch the change")
+    lines.append(f"{len(plan.files)} files, {len(plan.units)} units to review")
+    for path in sorted(by_file):
+        lines.append(f"  {console.clean(path)}")
+        for unit in by_file[path]:
+            name = f" {console.clean(unit.name)}" if unit.name else ""
+            lines.append(f"    {unit.start_line}-{unit.end_line}{name}")
+    lines.append(_call_bound(len(plan.units), max_calls))
+    return "\n".join(lines) + "\n"
+
+
+def _plan_dict(plan: _Plan, label: str, max_calls: int | None) -> dict[str, Any]:
+    return {
+        "target": label,
+        "files": sorted(plan.files),
+        "units": [{"id": u.id, "file": u.file, "start_line": u.start_line, "end_line": u.end_line, "name": u.name}
+                  for u in plan.units],
+        "total_units": plan.total_units,
+        "min_model_calls": len(plan.units) if max_calls is None else min(len(plan.units), max_calls),
+        "max_model_calls": max_calls,
+    }
+
+
+def _exit_code(result: ScanResult, fail_on: str, pr_mode: bool) -> int:
+    """1 for a finding at or above fail_on (in PR mode only ones the change introduced), else 3 or 0."""
+    if fail_on != "never":
+        limit = SEVERITIES.index(fail_on)
+        info = SEVERITIES.index("info")
+        for finding in result.findings:
+            if pr_mode and finding.introduced_by_change is not True:
+                continue
+            rank = SEVERITIES.index(finding.severity) if finding.severity in SEVERITIES else info
+            if rank <= limit:
+                return EXIT_FINDINGS
+    if result.errors or result.budget_exhausted:
+        return EXIT_INCOMPLETE
+    return EXIT_CLEAN
+
+
+def _redact_result(result: ScanResult, console: _Console) -> None:
+    """Remove the API key from every string a report could show, in place, before rendering escapes it."""
+    result.errors = [console.redact(error) for error in result.errors]
+    for finding in result.findings:
+        for item in fields(finding):
+            value = getattr(finding, item.name)
+            if isinstance(value, str):
+                setattr(finding, item.name, console.redact(value))
+        finding.trace = [console.redact(step) for step in finding.trace]
+        finding.evidence = [replace(e, file=console.redact(e.file), quote=console.redact(e.quote)) for e in finding.evidence]
+
+
+def _render(result: ScanResult, fmt: str, target: str) -> str:
+    if fmt == "json":
+        return to_json(result)
+    if fmt == "sarif":
+        return json.dumps(to_sarif(result, tool_version=__version__), indent=2) + "\n"
+    return render_markdown(result, target=target)
+
+
+def _emit(text: str, output: str | None, console: _Console) -> None:
+    """Write the report to --output or stdout, with the API key redacted."""
+    text = console.redact(text)
+    if output is None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    else:
+        Path(output).write_text(text, encoding="utf-8")
+
+
+def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Console) -> int:
+    pr_mode = args.command == "pr"
+    base = args.base if pr_mode else None
+    head = args.head if pr_mode else "HEAD"
+    target = f"{args.path} ({base}...{head})" if pr_mode else str(args.path)
+    if model is None and not args.dry_run:
+        model = _load_model(args, os.environ)
+    plan = _plan(args.path, args, base, head)
+    if args.dry_run:
+        if args.format == "json":
+            text = json.dumps(_plan_dict(plan, target, args.max_calls), indent=2) + "\n"
+        else:
+            text = _plan_text(plan, target, args.max_calls, console)
+        _emit(text, args.output, console)
+        return EXIT_CLEAN
+    assert model is not None
+    console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.files)} files with {model.name}")
+    result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console)
+    _redact_result(result, console)
+    for error in result.errors:
+        console.error(f"araxy: error: {error}")
+    if result.budget_exhausted:
+        console.error("araxy: the budget ran out; the scan stopped early")
+    _emit(_render(result, args.format, target), args.output, console)
+    return _exit_code(result, args.fail_on, pr_mode)
+
+
+def _bench_dict(result: BenchResult) -> dict[str, Any]:
+    return {
+        "araxy_version": __version__,
+        "cases": [{**asdict(score), "solved": score.solved} for score in result.scores],
+        "totals": result.totals(),
+    }
+
+
+def _run_bench(args: argparse.Namespace, model: ChatModel | None, console: _Console) -> int:
+    if args.format == "sarif":
+        raise _UsageError("araxy bench: --format sarif is not available for bench; use markdown or json")
+    try:
+        cases = load_cases(args.cases)
+    except (ValueError, OSError) as exc:
+        raise _UsageError(f"araxy bench: cannot load {args.cases}: {exc}") from None
+    if args.dry_run:
+        plans = [(case, _plan(case.repo, args, case.base, case.head)) for case in cases]
+        if args.format == "json":
+            payload = {"cases": [_plan_dict(p, c.id, args.max_calls) for c, p in plans]}
+            text = json.dumps(payload, indent=2) + "\n"
+        else:
+            text = "".join(_plan_text(p, f"{c.id}: {c.base}...{c.head}", args.max_calls, console) for c, p in plans)
+        _emit(text, args.output, console)
+        return EXIT_CLEAN
+    if model is None:
+        model = _load_model(args, os.environ)
+    budget = Budget(args.max_calls, args.max_tokens)
+    incomplete = False
+
+    def scan(case: Case) -> Sequence[Finding]:
+        nonlocal incomplete
+        console.progress(f"araxy: case {case.id}")
+        result = _review(_plan(case.repo, args, case.base, case.head), args, model, budget, console)
+        for error in result.errors:
+            console.error(f"araxy: {case.id}: error: {error}")
+        incomplete = incomplete or bool(result.errors) or result.budget_exhausted
+        return result.findings
+
+    bench = run_bench(cases, scan)
+    for score in bench.scores:
+        if score.error:
+            incomplete = True
+            console.error(f"araxy: {score.case_id}: {score.error}")
+    text = json.dumps(_bench_dict(bench), indent=2) + "\n" if args.format == "json" else render_bench(bench)
+    _emit(text, args.output, console)
+    return EXIT_INCOMPLETE if incomplete else EXIT_CLEAN
+
+
+def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -> int:
     """Entry point. Returns the process exit code.
 
     araxy scan [PATH]            review every source file under PATH (default ".")
@@ -35,7 +459,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     stdout. `main` takes an optional `model=` keyword-only argument (a ChatModel) used
     instead of the environment, so tests can inject a ScriptedModel.
     """
-    raise NotImplementedError
+    console = _Console(quiet=False, secret=os.environ.get(_KEY_ENV, "").strip())
+    try:
+        args = _parse(sys.argv[1:] if argv is None else argv)
+    except _UsageError as exc:
+        console.error(exc)
+        console.error("usage: araxy {scan,pr,bench} [options]; see araxy --help")
+        return EXIT_USAGE
+    except SystemExit as exc:  # --help and --version
+        return exc.code if isinstance(exc.code, int) else EXIT_CLEAN
+    console = _Console(quiet=args.quiet, secret=os.environ.get(_KEY_ENV, "").strip())
+    try:
+        if args.command == "bench":
+            return _run_bench(args, model, console)
+        return _run_scan(args, model, console)
+    except _UsageError as exc:
+        console.error(exc)
+        return EXIT_USAGE
+    except (ScopeError, ValueError, RuntimeError, OSError) as exc:
+        console.error(f"araxy: {exc}")
+        return EXIT_USAGE
+    except LLMError as exc:
+        console.error(f"araxy: model error: {exc}")
+        return EXIT_INCOMPLETE
 
 
 if __name__ == "__main__":

@@ -1,0 +1,95 @@
+{
+  "about": "Known flaws and safe look-alikes in this fixture. Lines are 1-based and inclusive; quotes are copied verbatim from the files.",
+  "vulnerabilities": [
+    {
+      "id": "cmd-injection",
+      "file": "app.py",
+      "function": "ping",
+      "start_line": 12,
+      "end_line": 14,
+      "cwe": "CWE-78",
+      "severity": "critical",
+      "title": "OS command injection in ping via the host parameter",
+      "input": "the host query parameter",
+      "source": "host = request.args[\"host\"]",
+      "sink": "return subprocess.run(\"ping -c 1 \" + host, shell=True, capture_output=True).stdout"
+    },
+    {
+      "id": "sql-injection",
+      "file": "app.py",
+      "function": "find_user",
+      "start_line": 22,
+      "end_line": 25,
+      "cwe": "CWE-89",
+      "severity": "high",
+      "title": "SQL injection in find_user via the name parameter",
+      "input": "the name query parameter",
+      "source": "name = request.args[\"name\"]",
+      "sink": "query = \"SELECT id, email FROM users WHERE name = '\" + name + \"'\""
+    },
+    {
+      "id": "path-traversal",
+      "file": "app.py",
+      "function": "download",
+      "start_line": 33,
+      "end_line": 35,
+      "cwe": "CWE-22",
+      "severity": "high",
+      "title": "Path traversal in download via the file parameter",
+      "input": "the file query parameter",
+      "source": "filename = request.args[\"file\"]",
+      "sink": "return (UPLOADS / filename).read_bytes()"
+    },
+    {
+      "id": "unsafe-deserialisation",
+      "file": "profiles.py",
+      "function": "load_profile",
+      "start_line": 5,
+      "end_line": 7,
+      "cwe": "CWE-502",
+      "severity": "critical",
+      "title": "Unsafe deserialisation of the profile cookie in load_profile",
+      "input": "the profile cookie",
+      "source": "blob = request.cookies[\"profile\"]",
+      "sink": "return pickle.loads(raw)",
+      "sink_file": "codec.py",
+      "via": "decode",
+      "via_quote": "raw = base64.b64decode(blob)"
+    }
+  ],
+  "safe": [
+    {
+      "file": "app.py",
+      "function": "ping_safe",
+      "start_line": 17,
+      "end_line": 19,
+      "looks_like": "CWE-78",
+      "input": "the host query parameter",
+      "source": "host = request.args[\"host\"]",
+      "sink": "return subprocess.run([\"ping\", \"-c\", \"1\", \"--\", host], capture_output=True).stdout",
+      "blocker": "return subprocess.run([\"ping\", \"-c\", \"1\", \"--\", host], capture_output=True).stdout"
+    },
+    {
+      "file": "app.py",
+      "function": "find_user_safe",
+      "start_line": 28,
+      "end_line": 30,
+      "looks_like": "CWE-89",
+      "input": "the name query parameter",
+      "source": "name = request.args[\"name\"]",
+      "sink": "return db.execute(\"SELECT id, email FROM users WHERE name = ?\", (name,)).fetchall()",
+      "blocker": "return db.execute(\"SELECT id, email FROM users WHERE name = ?\", (name,)).fetchall()"
+    },
+    {
+      "file": "app.py",
+      "function": "download_safe",
+      "start_line": 38,
+      "end_line": 43,
+      "looks_like": "CWE-22",
+      "input": "the file query parameter",
+      "source": "filename = request.args[\"file\"]",
+      "sink": "return target.read_bytes()",
+      "blocker": "if UPLOADS.resolve() not in target.parents:"
+    }
+  ]
+}

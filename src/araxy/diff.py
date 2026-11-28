@@ -1,6 +1,8 @@
-"""Which lines a change touched, for reviewing pull requests. STUB."""
+"""Which lines a change touched, for reviewing pull requests."""
 from __future__ import annotations
 
+import re
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -9,6 +11,58 @@ from .types import Finding, Unit
 # repo-relative path of a file as it is AFTER the change -> its added or modified line ranges
 # (1-based, inclusive, sorted, merged). Deleted files do not appear.
 ChangedLines = dict[str, list[tuple[int, int]]]
+
+_HUNK = re.compile(r"^@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@")
+_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+_GIT_TIMEOUT = 120
+
+
+def _unquote(text: str) -> str:
+    """Decode a C-style quoted path as git writes it (`"a/caf\\303\\251"`); `text` starts with a quote."""
+    out = bytearray()
+    i = 1
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            break
+        if ch == "\\" and i + 1 < len(text):
+            nxt = text[i + 1]
+            octal = text[i + 1 : i + 4]
+            if len(octal) == 3 and all(c in "01234567" for c in octal):
+                out.append(int(octal, 8) & 0xFF)
+                i += 4
+                continue
+            if nxt in _ESCAPES:
+                out.append(_ESCAPES[nxt])
+                i += 2
+                continue
+        out.extend(ch.encode("utf-8", "surrogateescape"))
+        i += 1
+    return out.decode("utf-8", "surrogateescape")
+
+
+def _header_path(rest: str) -> str:
+    """The path in a `---`/`+++` line after its marker, without quoting or a trailing tab and timestamp."""
+    rest = rest.rstrip("\r")
+    if rest.startswith('"'):
+        return _unquote(rest)
+    return rest.split("\t", 1)[0]
+
+
+def _git_header_prefixed(rest: str) -> bool:
+    """Whether a `diff --git` header (text after the marker) uses `a/` and `b/` prefixes."""
+    return rest.startswith(("a/", '"a/')) and (" b/" in rest or ' "b/' in rest)
+
+
+def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Sort ranges and merge those that overlap or touch."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def parse_unified_diff(text: str) -> ChangedLines:
@@ -19,7 +73,83 @@ def parse_unified_diff(text: str) -> ChangedLines:
     file" marker line; binary files (skip); paths with spaces and quoted paths; `a/` `b/` prefixes present
     or absent. A pure deletion inside a file contributes nothing.
     """
-    raise NotImplementedError
+    raw: dict[str, list[tuple[int, int]]] = {}
+    current: str | None = None  # new path of the file being read; None while skipping it
+    git_prefixed: bool | None = None  # from the `diff --git` header, when there is one
+    old_path: str | None = None
+    old_left = new_left = 0  # lines of the current hunk still to read, on each side
+    new_no = 0  # line number in the new file of the next new-side line
+    run_start = 0  # first line of the current run of "+" lines, 0 when not in a run
+
+    def close_run() -> None:
+        nonlocal run_start
+        if run_start and current is not None:
+            raw.setdefault(current, []).append((run_start, new_no - 1))
+        run_start = 0
+
+    for line in text.split("\n"):
+        if old_left > 0 or new_left > 0:
+            tag = line[:1]
+            if tag == "\\":
+                continue
+            if tag == "+" and new_left > 0:
+                if not run_start:
+                    run_start = new_no
+                new_no += 1
+                new_left -= 1
+                continue
+            close_run()
+            if tag == "-" and old_left > 0:
+                old_left -= 1
+                continue
+            if tag in (" ", "") and old_left > 0 and new_left > 0:
+                old_left -= 1
+                new_left -= 1
+                new_no += 1
+                continue
+            old_left = new_left = 0  # malformed or truncated hunk: read this line as a header
+        close_run()
+        if line.startswith("diff --git "):
+            current, old_path = None, None
+            git_prefixed = _git_header_prefixed(line[len("diff --git ") :])
+        elif line.startswith("diff "):
+            current, old_path, git_prefixed = None, None, None
+        elif line.startswith("--- "):
+            current = None
+            old_path = _header_path(line[4:])
+        elif line.startswith("+++ "):
+            path = _header_path(line[4:])
+            if path == "/dev/null" or not path:
+                current = None
+                continue
+            if path.startswith("b/"):
+                if git_prefixed is not None:
+                    strip = git_prefixed
+                else:
+                    strip = old_path is None or old_path == "/dev/null" or old_path.startswith("a/")
+                if strip:
+                    path = path[2:]
+            current = path or None
+        elif line.startswith("@@ "):
+            match = _HUNK.match(line)
+            if match is None:
+                continue
+            new_left = int(match.group(4) or "1")
+            new_no = int(match.group(3))
+            if new_left and not new_no:
+                new_left = 0
+                continue  # new lines cannot start at line 0
+            old_left = int(match.group(2) or "1")
+    close_run()
+    return {path: _merge(ranges) for path, ranges in raw.items()}
+
+
+def _check_ref(ref: str) -> None:
+    """Raise ValueError unless `ref` is safe to pass to git as a revision."""
+    if not ref or ref.startswith("-"):
+        raise ValueError(f"refusing git ref {ref!r}: empty or starts with '-'")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in ref):
+        raise ValueError(f"refusing git ref {ref!r}: contains whitespace or control characters")
 
 
 def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
@@ -29,12 +159,51 @@ def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
     contains whitespace or control characters (ValueError), so a ref can never be read as an
     option. Raise RuntimeError with git's stderr when git fails.
     """
-    raise NotImplementedError
+    _check_ref(base)
+    _check_ref(head)
+    args = [
+        "git",
+        "-c", "core.quotePath=true",
+        "-c", "core.fsmonitor=false",
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        f"{base}...{head}",
+        "--",
+    ]
+    try:
+        proc = subprocess.run(
+            args,
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_GIT_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"git diff timed out after {_GIT_TIMEOUT}s") from exc
+    except OSError as exc:
+        raise RuntimeError(f"could not run git: {exc}") from exc
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git diff failed: {stderr}")
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def _touches(start: int, end: int, ranges: Sequence[tuple[int, int]]) -> bool:
+    """Whether lines start..end (either order) overlap any of the ranges."""
+    lo, hi = min(start, end), max(start, end)
+    return any(r_start <= hi and lo <= r_end for r_start, r_end in ranges)
 
 
 def units_touching(units: Sequence[Unit], changed: ChangedLines) -> list[Unit]:
     """The units that overlap at least one changed line, in their original order."""
-    raise NotImplementedError
+    return [u for u in units if _touches(u.start_line, u.end_line, changed.get(u.file, ()))]
 
 
 def mark_introduced(findings: Sequence[Finding], changed: ChangedLines) -> None:
@@ -43,4 +212,8 @@ def mark_introduced(findings: Sequence[Finding], changed: ChangedLines) -> None:
     True when the finding's own line range, or any of its evidence lines, falls on a changed
     line of that file; False otherwise.
     """
-    raise NotImplementedError
+    for finding in findings:
+        hit = _touches(finding.line, finding.end_line, changed.get(finding.file, ()))
+        if not hit:
+            hit = any(_touches(e.line, e.line, changed.get(e.file, ())) for e in finding.evidence)
+        finding.introduced_by_change = hit

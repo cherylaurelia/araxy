@@ -1,7 +1,25 @@
-"""The human-readable report. STUB."""
+"""The human-readable report: a Markdown document a developer can act on.
+
+Everything a finding carries was written by a model or read from a scanned repo, so all of it is
+treated as hostile: it is flattened so it cannot start new blocks, escaped so it cannot become
+HTML, links, images or table cells, and code blocks get a fence longer than any run inside them.
+"""
 from __future__ import annotations
 
-from .types import ScanResult
+import math
+import re
+from typing import Any
+
+from .types import SEVERITIES, Evidence, Finding, ScanResult
+
+_TITLE_CELL_MAX = 120
+# Characters escaped with a backslash in running text (outside code spans).
+_SPECIAL = frozenset("\\*_[]<>|#~&")
+# Characters escaped in table cells and metadata, where no code spans are allowed.
+_CELL_SPECIAL = _SPECIAL | {"`"}
+_LEADING_MARK = re.compile(r"^[-+=]")
+_LEADING_ORDERED = re.compile(r"^(\d+)([.)])")
+_BACKTICK_RUN = re.compile(r"`+")
 
 
 def render_markdown(result: ScanResult, *, title: str = "Araxy security review", target: str = "") -> str:
@@ -19,4 +37,212 @@ def render_markdown(result: ScanResult, *, title: str = "Araxy security review",
     Model-written text is untrusted: escape pipes in table cells, and make sure text containing
     backticks or fences cannot break out of a code block (pick a longer fence). No HTML.
     """
-    raise NotImplementedError
+    blocks: list[str] = [f"# {_plain(title) or 'Araxy security review'}"]
+    if target:
+        blocks.append(f"**Target:** {_plain(target)}")
+    findings = result.findings
+    blocks.append(_summary_line(findings))
+    if findings:
+        blocks.append(_table(findings))
+        pr_mode = any(f.introduced_by_change is not None for f in findings)
+        for finding in findings:
+            blocks.extend(_finding_section(finding, pr_mode))
+    blocks.extend(_scan_details(result))
+    return "\n\n".join(blocks) + "\n"
+
+
+def _summary_line(findings: list[Finding]) -> str:
+    """'N findings: x critical, y high.' plus the PR-mode count, or the all-clear."""
+    if not findings:
+        return "No vulnerabilities found."
+    counts: dict[str, int] = {}
+    for f in findings:
+        counts[str(f.severity)] = counts.get(str(f.severity), 0) + 1
+    order = [s for s in SEVERITIES if s in counts] + sorted(s for s in counts if s not in SEVERITIES)
+    parts = ", ".join(f"{counts[s]} {_plain(s)}" for s in order)
+    noun = "finding" if len(findings) == 1 else "findings"
+    line = f"{len(findings)} {noun}: {parts}."
+    if any(f.introduced_by_change is not None for f in findings):
+        introduced = sum(1 for f in findings if f.introduced_by_change is True)
+        verb = "was" if introduced == 1 else "were"
+        line += f" {introduced} {verb} introduced by this change."
+    return line
+
+
+def _table(findings: list[Finding]) -> str:
+    """The one-row-per-finding summary table."""
+    rows = ["| ID | Severity | Title | Location | Confidence |", "| --- | --- | --- | --- | --- |"]
+    for f in findings:
+        cells = (
+            _plain(f.id),
+            _plain(str(f.severity)),
+            _plain(_truncate(_flatten(f.title), _TITLE_CELL_MAX)),
+            _plain(f"{f.file}:{f.line}"),
+            _percent(f.confidence),
+        )
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
+def _finding_section(f: Finding, pr_mode: bool) -> list[str]:
+    """The blocks describing one finding."""
+    location = f"{f.file}:{f.line}"
+    if isinstance(f.end_line, int) and isinstance(f.line, int) and f.end_line > f.line:
+        location += f"-{f.end_line}"
+    meta = [
+        f"**Severity:** {_plain(str(f.severity))}",
+        f"**CWE:** {_plain(f.cwe) or 'unclassified'}",
+        f"**Confidence:** {_percent(f.confidence)}",
+        f"**Location:** {_plain(location)}",
+    ]
+    if pr_mode:
+        introduced = "unknown" if f.introduced_by_change is None else "yes" if f.introduced_by_change else "no"
+        meta.append(f"**Introduced by this change:** {introduced}")
+    blocks = [f"## {_plain(f.id)}: {_plain(f.title)}", " · ".join(meta)]
+    blocks += ["**What is wrong**", _prose(f.description)]
+    blocks += ["**Impact**", _prose(f.impact)]
+    blocks += ["**How it is triggered**", _prose(f.reproduction)]
+    blocks += ["**Evidence**", *_evidence(f.evidence)]
+    if f.trace:
+        blocks += ["**Trace**", "\n".join(f"{n}. {_inline(step)}" for n, step in enumerate(f.trace, 1))]
+    blocks += ["**Fix**", _prose(f.fix)]
+    return blocks
+
+
+def _evidence(evidence: list[Evidence]) -> list[str]:
+    """One file label and fenced `line| code` block per file, files in first-seen order."""
+    if not evidence:
+        return ["No evidence quoted."]
+    by_file: dict[str, list[Evidence]] = {}
+    for ev in evidence:
+        by_file.setdefault(ev.file, []).append(ev)
+    blocks: list[str] = []
+    for path, items in by_file.items():
+        items = sorted(items, key=lambda e: e.line if isinstance(e.line, int) else 0)
+        width = max(len(str(e.line)) for e in items)
+        body = "\n".join(f"{str(e.line):>{width}}| {_one_line(e.quote)}" for e in items)
+        blocks.append(_plain(path) or "(unknown file)")
+        blocks.append(_fence(body))
+    return blocks
+
+
+def _scan_details(result: ScanResult) -> list[str]:
+    """The closing section: stats, errors and the budget note."""
+    stats = result.stats
+    lines: list[str] = []
+    for key, label in (("units", "Units reviewed"), ("llm_calls", "Model calls")):
+        if key in stats:
+            lines.append(f"- {label}: {_number(stats[key])}")
+    tokens = [
+        f"{_number(stats[key])} {name}"
+        for key, name in (("prompt_tokens", "prompt"), ("completion_tokens", "completion"))
+        if key in stats
+    ]
+    if tokens:
+        lines.append(f"- Tokens: {', '.join(tokens)}")
+    if "seconds" in stats:
+        lines.append(f"- Seconds: {_number(stats['seconds'])}")
+    blocks = ["## Scan details", "\n".join(lines) if lines else "No statistics recorded."]
+    if result.errors:
+        blocks += ["**Errors**", "\n".join(f"- {_inline(e)}" for e in result.errors)]
+    if result.budget_exhausted:
+        blocks.append(
+            "The scan stopped early because its budget ran out, so some code was not reviewed."
+        )
+    return blocks
+
+
+def _fence(body: str) -> str:
+    """A fenced code block whose backtick fence is longer than any backtick run in the body."""
+    longest = max((len(m) for m in _BACKTICK_RUN.findall(body)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}\n{body}\n{fence}"
+
+
+def _flatten(text: Any) -> str:
+    """The text on one line: every kind of line break becomes a space, outer whitespace dropped."""
+    return " ".join(part.strip() for part in str(text).splitlines() if part.strip())
+
+
+def _one_line(text: Any) -> str:
+    """Code on one line with its indentation kept: line breaks become spaces."""
+    return " ".join(str(text).splitlines()).rstrip()
+
+
+def _truncate(text: str, limit: int) -> str:
+    """Text cut to at most `limit` characters, with an ellipsis when cut."""
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _plain(text: Any) -> str:
+    """Untrusted text as one line of literal Markdown: every significant character escaped."""
+    return "".join("\\" + ch if ch in _CELL_SPECIAL else ch for ch in _flatten(text))
+
+
+def _prose(text: Any) -> str:
+    """Untrusted multi-paragraph text; each paragraph is flattened to one escaped line."""
+    paragraphs: list[list[str]] = [[]]
+    for line in str(text).splitlines():
+        if line.strip():
+            paragraphs[-1].append(line)
+        elif paragraphs[-1]:
+            paragraphs.append([])
+    rendered = [_inline("\n".join(p)) for p in paragraphs if p]
+    return "\n\n".join(rendered) if rendered else "Not stated."
+
+
+def _inline(text: Any) -> str:
+    """Untrusted text as one line that keeps code spans but cannot start a block or emit HTML."""
+    out = _escape_spans(_flatten(text))
+    out = _LEADING_MARK.sub(lambda m: "\\" + m.group(0), out)
+    return _LEADING_ORDERED.sub(lambda m: f"{m.group(1)}\\{m.group(2)}", out)
+
+
+def _escape_spans(text: str) -> str:
+    """Escape text outside code spans; matched backtick runs (CommonMark rules) pass verbatim.
+
+    A run of three or more backticks at the very start is always escaped, since a line that
+    opens with one looks like a code fence to some renderers.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "`":
+            end = i
+            while end < len(text) and text[end] == "`":
+                end += 1
+            size = end - i
+            closer = re.compile(rf"(?<!`)`{{{size}}}(?!`)").search(text, end)
+            if closer is None or (i == 0 and size >= 3):
+                out.append("\\`" * size)
+                i = end
+            else:
+                out.append(text[i : closer.end()])
+                i = closer.end()
+        else:
+            out.append("\\" + ch if ch in _SPECIAL else ch)
+            i += 1
+    return "".join(out)
+
+
+def _percent(value: Any) -> str:
+    """A 0..1 confidence as a whole percentage, clamped; 'n/a' when it is not a number."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return "n/a"
+    if math.isnan(number):
+        return "n/a"
+    return f"{round(min(max(number, 0.0), 1.0) * 100)}%"
+
+
+def _number(value: Any) -> str:
+    """A stats value for display: ints with separators, floats to one decimal, else escaped text."""
+    if isinstance(value, bool):
+        return _plain(value)
+    if isinstance(value, int):
+        return f"{value:,}"
+    if isinstance(value, float):
+        return f"{value:,.1f}" if math.isfinite(value) else _plain(value)
+    return _plain(value)

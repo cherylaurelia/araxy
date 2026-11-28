@@ -1,0 +1,69 @@
+# EXAMPLE WORKFLOW: copy it, do not use it in place.
+#
+# GitHub only runs files ending in .yml or .yaml, so this file does nothing where it is. To use
+# it in a repository you own or are authorised to review:
+#   1. Copy it to .github/workflows/araxy-pr.yml in that repository.
+#   2. Add repository secret ARAXY_API_KEY (Settings > Secrets and variables > Actions), unless
+#      your model server needs no key.
+#   3. Set ARAXY_BASE_URL and ARAXY_MODEL below for your OpenAI-compatible endpoint.
+#   4. Pin ARAXY_SOURCE to a commit SHA you have reviewed.
+#
+# The pull request's code is sent to the endpoint in ARAXY_BASE_URL. Araxy reads that code; it
+# does not run it. GitHub does not pass secrets to workflows triggered by pull requests from
+# forks, so on those the scan step fails with a configuration error unless the endpoint needs
+# no key. Do not switch to pull_request_target to work around this.
+
+name: Araxy PR review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write # upload SARIF to code scanning
+
+concurrency:
+  group: araxy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ARAXY_BASE_URL: https://api.your-provider.example/v1 # replace
+      ARAXY_MODEL: your-model-name # replace
+      ARAXY_SOURCE: git+https://github.com/kysuma/araxy@COMMIT_SHA # replace COMMIT_SHA
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # araxy pr needs the base commit for git diff BASE...HEAD
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Araxy
+        run: python -m pip install "$ARAXY_SOURCE"
+
+      - name: Review the change
+        env:
+          ARAXY_API_KEY: ${{ secrets.ARAXY_API_KEY }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          araxy pr . \
+            --base "origin/$BASE_REF" \
+            --format sarif \
+            --output araxy-report.sarif \
+            --max-calls 3000 \
+            --fail-on high
+
+      # Upload even when the review step failed because it found something (exit 1) or hit its
+      # budget (exit 3), so the findings still appear on the pull request.
+      - name: Upload SARIF
+        if: always() && hashFiles('araxy-report.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: araxy-report.sarif
+          category: araxy
