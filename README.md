@@ -99,9 +99,16 @@ araxy pr [PATH] --base REF [--head REF]    # review only what a change touched
 araxy bench CASES.json                     # run the CVE review benchmark, print a score table
 ```
 
-`araxy pr` reviews the units that overlap lines the change added, as reported by
-`git diff BASE...HEAD` (`--head` names a different head ref), and marks each finding with
-whether the change introduced it.
+`araxy pr` reviews the units that overlap lines the change added, or that sit next to lines it
+removed, as reported by `git diff BASE...HEAD` (`--head` names a different head ref). Each
+finding is marked with whether the change introduced it: the change touched its quoted
+evidence or any line between its entry point and its sink. So new attacker input one line above
+an old sink counts, and so does deleting the check that used to guard it.
+
+The author of a change must not be able to switch the review off, so in `pr` mode a changed file
+is reviewed even if its path or header says it is vendored or generated, a `.gitattributes`
+entry cannot hide it as binary, and a changed source file that still cannot be read (too large,
+binary content, a symlink) is reported as an error and the run exits 3 instead of 0.
 
 Common options:
 
@@ -144,7 +151,9 @@ Ruby, PHP, C#, Swift, Scala and shell). Inside a git work tree, `.gitignore` is 
 skips files over 400 KB, binary files, symlinks, anything resolving outside the scanned
 directory, vendored and generated code (`node_modules`, `vendor`, `third_party`, `dist`,
 `build`, virtual environments, minified JavaScript, protobuf output, lock files) and files whose
-first lines say they are generated and must not be edited. Test code is kept.
+first lines say they are generated and must not be edited. Test code is kept. Line numbers are
+counted the way git counts them (a line ends at a newline, nothing else), so they match your
+editor, the diff and the SARIF viewer.
 
 ## Output formats
 
@@ -156,8 +165,9 @@ first lines say they are generated and must not be edited. Test code is kept.
 - **json**: the full scan result, with a top-level `araxy_version`, `findings`, `stats`,
   `errors` and `budget_exhausted`. Each finding has `id` (`ARX-001`, ...), `title`, `cwe`,
   `severity`, `confidence`, `file`, `line`, `end_line`, `description`, `impact`,
-  `reproduction`, `fix`, `evidence` (`file`, `line`, `quote`), `trace` and
-  `introduced_by_change` (`true`/`false` in `pr`, `null` in `scan`).
+  `reproduction`, `fix`, `evidence` (`file`, `line`, `quote`), `trace`,
+  `introduced_by_change` (`true`/`false` in `pr`, `null` in `scan`) and `flow_file`,
+  `flow_line`, `flow_end_line` (the reviewed file and the lines from entry point to sink).
 - **sarif**: a SARIF 2.1.0 log for GitHub code scanning and similar tools. One rule per CWE,
   severity mapped to `error`/`warning`/`note` plus a `security-severity` score, evidence as
   related locations, and a fingerprint that does not change when the code moves to other lines.
@@ -229,6 +239,11 @@ every expected flaw is found. The totals report recall (found / expected) and pr
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m pytest
 ```
+
+A GitHub Actions workflow that runs the tests on Python 3.11 and 3.13 is in
+`docs/workflows/ci.yml`; copy it to `.github/workflows/ci.yml` to turn it on. An example workflow
+that runs `araxy pr` on pull requests of another repository is in
+`docs/workflows/araxy-pr.yml.example`.
 
 Tests use `araxy.llm.ScriptedModel` in place of a real model, make no network calls, and write
 temporary files only under pytest's `tmp_path`. See `docs/ARCHITECTURE.md` for how the modules

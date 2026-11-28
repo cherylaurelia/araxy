@@ -13,6 +13,35 @@ SEVERITIES: tuple[str, ...] = ("critical", "high", "medium", "low", "info")
 VerdictStatus = Literal["confirmed", "refuted", "uncertain"]
 
 
+def split_lines(text: str) -> list[str]:
+    """The lines of `text` as git, editors and SARIF viewers count them: broken at "\n" only.
+
+    str.splitlines() also breaks at form feeds, vertical tabs, lone carriage returns and several
+    Unicode separators, which would shift every later line number away from the one git reports.
+    A trailing "\r" (Windows line ending) is removed from each line; a final newline does not
+    start another line.
+    """
+    if not text:
+        return []
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line[:-1] if line.endswith("\r") else line for line in lines]
+
+
+# Characters inside one line that a reader may take for a line break. Shown to agents as a space,
+# so text after them cannot pose as a line without a line number. All of them count as whitespace
+# when evidence is compared, so quotes still match.
+_BREAKS = str.maketrans({ch: " " for ch in "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"})
+
+
+def _numbered(text: str, start_line: int, end_line: int) -> str:
+    width = len(str(end_line))
+    return "\n".join(
+        f"{n:>{width}}| {line.translate(_BREAKS)}" for n, line in enumerate(split_lines(text), start_line)
+    )
+
+
 @dataclass(frozen=True)
 class SourceFile:
     """One file of the code under review."""
@@ -23,7 +52,7 @@ class SourceFile:
 
     @property
     def lines(self) -> list[str]:
-        return self.text.splitlines()
+        return split_lines(self.text)
 
 
 @dataclass(frozen=True)
@@ -43,10 +72,7 @@ class Unit:
 
     def numbered(self) -> str:
         """The text with each line prefixed by its real line number, so agents can cite lines."""
-        width = len(str(self.end_line))
-        return "\n".join(
-            f"{n:>{width}}| {line}" for n, line in enumerate(self.text.splitlines(), self.start_line)
-        )
+        return _numbered(self.text, self.start_line, self.end_line)
 
 
 @dataclass(frozen=True)
@@ -60,10 +86,7 @@ class Snippet:
     symbol: str = ""
 
     def numbered(self) -> str:
-        width = len(str(self.end_line))
-        return "\n".join(
-            f"{n:>{width}}| {line}" for n, line in enumerate(self.text.splitlines(), self.start_line)
-        )
+        return _numbered(self.text, self.start_line, self.end_line)
 
 
 @dataclass(frozen=True)
@@ -137,7 +160,14 @@ class Finding:
     fix: str
     evidence: list[Evidence] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
-    introduced_by_change: bool | None = None  # PR mode: does it touch lines the change added?
+    introduced_by_change: bool | None = None  # PR mode: did the change touch this flow?
+    # Where the flow runs in the reviewed unit: that unit's file, and the lines from the entry
+    # point to the sink (0 when unknown). PR mode uses it: a change that edits any line in
+    # between (a new source of input, a removed check) has touched the flaw, even when the
+    # quoted sink line is old.
+    flow_file: str = ""
+    flow_line: int = 0
+    flow_end_line: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

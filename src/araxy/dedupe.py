@@ -23,12 +23,14 @@ def _span(f: Finding) -> tuple[int, int]:
     return min(f.line, f.end_line), max(f.line, f.end_line)
 
 
-def same_flaw(a: Finding, b: Finding, *, line_slack: int = 6) -> bool:
+def same_flaw(a: Finding, b: Finding, *, line_slack: int = 0) -> bool:
     """True when two findings are the same bug reported twice.
 
-    Same file, and either (same CWE and line ranges within `line_slack` of each other) or
-    (they share an evidence line and their CWEs are equal or one of them is empty).
-    Overlapping chunks make this common, so it matters.
+    Same file, and either (same CWE and line ranges within `line_slack` of each other; by
+    default they must actually overlap) or (they share an evidence line and their CWEs are equal
+    or one of them is empty). Overlapping chunks make this common, so it matters. The default
+    slack is 0 because nearness is not sameness: the same kind of bug in five short functions
+    in a row is five bugs.
     """
     if a.file != b.file:
         return False
@@ -65,11 +67,16 @@ def _merge(a: Finding, b: Finding) -> Finding:
         introduced = None
     lo = min(_span(keep)[0], _span(other)[0])
     hi = max(_span(keep)[1], _span(other)[1])
+    flow_file = keep.flow_file or other.flow_file
+    flows = [f for f in (keep, other) if f.flow_file == flow_file and f.flow_line > 0]
     return replace(
         keep,
         cwe=keep.cwe or other.cwe,
         line=lo,
         end_line=hi,
+        flow_file=flow_file if flows else "",
+        flow_line=min((f.flow_line for f in flows), default=0),
+        flow_end_line=max((max(f.flow_line, f.flow_end_line) for f in flows), default=0),
         evidence=[evidence[k] for k in sorted(evidence)],
         trace=trace,
         introduced_by_change=introduced,
@@ -81,7 +88,8 @@ def dedupe(findings: Sequence[Finding]) -> list[Finding]:
 
     When merging, keep the finding with the higher severity, then higher confidence, then the
     longer description; union the evidence (de-duplicated by file and line, sorted) and the
-    trace; widen line..end_line to cover both; introduced_by_change is True if either is True,
+    trace; widen line..end_line (and the flow span, when both are in the same file) to cover
+    both; introduced_by_change is True if either is True,
     else False if either is False, else None. Merging is transitive. Inputs are not mutated.
     Survivors get stable ids "ARX-001", "ARX-002", ... in ranked order.
     """

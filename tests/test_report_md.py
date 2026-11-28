@@ -417,7 +417,7 @@ def test_html_inside_evidence_is_literal_code() -> None:
 
 def test_links_and_images_are_neutralised() -> None:
     md = render_markdown(ScanResult(findings=[make_finding(description="![x](http://evil/p.png) [y](javascript:1)")]))
-    assert "!\\[x\\](http://evil/p.png) \\[y\\](javascript:1)" in md
+    assert "!\\[x\\](http:\u200b//evil/p.png) \\[y\\](javascript:1)" in md
 
 
 def test_code_spans_in_prose_are_kept_verbatim() -> None:

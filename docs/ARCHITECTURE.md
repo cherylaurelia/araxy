@@ -21,6 +21,7 @@ All paths are under `src/araxy/`.
 | `chunker.py` | `chunk_file`: cuts a `SourceFile` into `Unit`s at definition boundaries using light lexing, no parser. |
 | `symbols.py` | `SymbolIndex`: a regex-built index of definitions, so the tracer can see a called function's body. |
 | `diff.py` | `git_diff`, `parse_unified_diff`, `units_touching`, `mark_introduced`: pull-request mode. |
+| `gitrun.py` | `run_git`, `git_env`: the one way git is run, hardened against a hostile checkout. |
 | `agents/base.py` | `StepAgent`, `fence`, `fence_context`, `UNTRUSTED_RULES`: what every step shares. Foundation. |
 | `agents/surface.py` | Step 1, `SurfaceAgent`. |
 | `agents/tracer.py` | Step 2, `TracerAgent` and `TraceResult`. |
@@ -119,16 +120,44 @@ have been written to mislead a reviewer, and small models invent code, line numb
   true line number and the real source text, not the model's version. A finding needs at least
   one surviving quote, so invented code cannot become a finding.
 - When one agent's output is shown to another (for example a hypothesis shown to the sceptic),
-  it is flattened and length-capped so it cannot fake the structure of the prompt.
+  it is flattened, length-capped and has its angle brackets replaced, so it cannot fake the
+  structure of the prompt. Code is shown verbatim, because agents must quote it exactly, but
+  every line sits behind its line number, characters that could pass for a line break are shown
+  as spaces, and file names are cleaned before they go into a tag. Whether a given model then
+  obeys text inside the code is still up to the model; the evidence check below is the backstop.
+- A reply may hold several JSON values: literals from code the model quoted, an example, the
+  answer. `jsonio.ask_json` returns the one object that fits the step's schema. If several
+  different ones fit, the reply is ambiguous and is asked again, so JSON planted in a comment
+  cannot stand in for the answer.
+- Line numbers follow git: `types.split_lines` breaks at `\n` only. `str.splitlines()` also
+  breaks at form feeds and Unicode separators, which would let a file shift Araxy's numbering
+  away from the diff's and move a vulnerable function out of the reviewed range.
 - Reports treat every finding field as hostile. `report_md` escapes text so it cannot become
-  HTML, links, images or table cells, and picks code fences longer than any backtick run inside.
+  HTML, links, images or table cells, picks code fences longer than any backtick run inside,
+  shows control and format characters as U+FFFD (a report printed to a terminal cannot move the
+  cursor or retitle the window), and breaks bare URLs and `@mentions` so they are not live.
+- The report file is written to a new temporary file and moved into place, so a symlink
+  committed under the report's name is replaced, not followed.
+
+**Pull-request mode cannot be talked out of a review.** The author of a change controls its
+file names, header comments and `.gitattributes`. So `git diff` runs with `--text` (an
+attribute cannot turn a source file into "binary"), files the change touched skip the
+vendored and generated filters, lines next to a pure deletion select the unit around the gap,
+and a changed source file that still cannot be read becomes an error (exit 3), never a clean
+result. A finding fails the check when the change touched its evidence or any line between
+its entry point and sink.
 
 **Scope containment.**
 
 - `scope.Scope` is the single place that decides what may be read. Paths that are absolute,
   contain `..`, or resolve through a symlink to somewhere outside the root are refused, and
   `repo.iter_source_files` skips symlinks and anything outside the root.
-- The only subprocess is `git`, run with an argument list (never a shell string) and a timeout.
+- The only subprocess is `git`, run with an argument list (never a shell string) and a timeout,
+  always through `gitrun.run_git`. A checkout brings its own `.git/config`, which can name
+  commands for git to run, so `run_git` overrides the file-system monitor, hooks path and
+  transports, sets `GIT_NO_LAZY_FETCH` (a partial-clone repository cannot make git fetch a
+  missing object through a configured command; needs git 2.45 or newer), and removes every
+  `ARAXY_*` variable from the child's environment so the API key is never in reach.
   `diff.git_diff` refuses refs that start with `-` or contain whitespace or control characters,
   so a ref cannot be read as an option.
 - Araxy makes network requests only to the configured model endpoint. `OpenAICompatModel`

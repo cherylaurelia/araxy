@@ -6,12 +6,12 @@ import random
 import pytest
 
 from araxy.chunker import chunk_file
-from araxy.types import SourceFile, Unit
+from araxy.types import SourceFile, Unit, split_lines
 
 
 def check_invariants(source: SourceFile, units: list[Unit], max_lines: int) -> None:
     """Units in order, every non-blank line covered, none over max_lines, text == exact lines."""
-    lines = source.text.splitlines()
+    lines = split_lines(source.text)
     covered: set[int] = set()
     previous: Unit | None = None
     for unit in units:
@@ -40,7 +40,7 @@ def chunk(text: str, language: str, path: str = "src/sample", **kwargs: int) -> 
 
 def line_of(text: str, needle: str) -> int:
     """The 1-based number of the first line containing needle."""
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(split_lines(text), 1):
         if needle in line:
             return number
     raise AssertionError(f"{needle!r} not in sample")
@@ -797,7 +797,9 @@ def test_unicode_line_separators_follow_source_lines():
     source = SourceFile("u.py", "python", text)
     units = chunk_file(source)
     check_invariants(source, units, 160)
-    assert units[-1].end_line == len(source.lines)
+    # Lines are counted as git counts them: U+2028 and a form feed do not start a new line.
+    assert len(source.lines) == 3
+    assert units[-1].end_line == 3
 
 
 def test_very_long_line():

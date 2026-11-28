@@ -247,7 +247,6 @@ def test_deep_nesting_before_real_answer() -> None:
         "</think>" * 20_000,
         "[1," * 30_000,
         '{"a":' * 30_000,
-        "[" * 30_000 + "]" * 10,
     ],
 )
 def test_hostile_input_is_fast(text: str) -> None:
@@ -255,6 +254,18 @@ def test_hostile_input_is_fast(text: str) -> None:
     with pytest.raises(JSONParseError):
         extract_json(text)
     assert time.perf_counter() - started < 5.0
+
+
+def test_deep_nesting_with_a_few_closers_is_fast() -> None:
+    # The innermost brackets do form a value. Whether the search gets that far before its effort
+    # limit depends on how deep the interpreter's decoder can nest, so only the time is fixed.
+    started = time.perf_counter()
+    try:
+        value = extract_json("[" * 30_000 + "]" * 10)
+    except JSONParseError:
+        value = None
+    assert time.perf_counter() - started < 5.0
+    assert value is None or isinstance(value, list)
 
 
 def test_large_valid_input() -> None:

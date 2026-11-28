@@ -55,15 +55,17 @@ jobs:
           araxy pr . \
             --base "origin/$BASE_REF" \
             --format sarif \
-            --output araxy-report.sarif \
+            --output "$RUNNER_TEMP/araxy-report.sarif" \
             --max-calls 3000 \
             --fail-on high
 
       # Upload even when the review step failed because it found something (exit 1) or hit its
-      # budget (exit 3), so the findings still appear on the pull request.
+      # budget (exit 3), so the findings still appear on the pull request. The report is written
+      # outside the checkout, so a file committed under the same name can never be uploaded in
+      # its place.
       - name: Upload SARIF
-        if: always() && hashFiles('araxy-report.sarif') != ''
+        if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: araxy-report.sarif
+          sarif_file: ${{ runner.temp }}/araxy-report.sarif
           category: araxy

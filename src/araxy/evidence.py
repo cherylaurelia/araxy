@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 
-from .types import Evidence
+from .types import Evidence, split_lines
 
 _MIN_CHARS = 4
 _LINE_PREFIX = re.compile(r"^\s*\d+\s*\|")
@@ -58,7 +58,7 @@ def verify_evidence(ev: Evidence, files: Mapping[str, str], *, window: int = 8) 
     needle = _normalise_quote(ev.quote)
     if len(needle.replace(" ", "")) < _MIN_CHARS:
         return None
-    lines = files[path].splitlines()
+    lines = split_lines(files[path])
     cited = ev.line if isinstance(ev.line, int) and not isinstance(ev.line, bool) else 0
 
     def matches(n: int) -> bool:

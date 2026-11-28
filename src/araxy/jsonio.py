@@ -20,7 +20,12 @@ _THINK_PREAMBLE = re.compile(
 )
 _THINK_OPEN = re.compile(r"\A\s*<(?:think|thinking)\b[^>]*>", re.IGNORECASE)
 _THINK_CLOSE = re.compile(r"</(?:think|thinking)\s*>", re.IGNORECASE)
-_FENCE = re.compile(r"```[ \t]*(?:json5?|javascript|js)?[ \t]*\r?\n?(.*?)```", re.IGNORECASE | re.DOTALL)
+_JSON_TAGS = frozenset({"json", "json5", "javascript", "js"})
+_FENCE_TAG = re.compile(r"[A-Za-z0-9_+#.-]{1,20}\Z")
+_OPEN_BRACKET = re.compile(r"[{\[]")
+_DEEP_STRETCH = re.compile(r"[{\[\s]{100}")
+# A reply longer than this is cut before any parsing; no step's answer comes close.
+_MAX_REPLY_CHARS = 400_000
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 # Bound on the work one extract_json call may do, so hostile text such as tens of thousands of
@@ -46,15 +51,16 @@ def _bodies(text: str) -> list[str]:
     """The texts worth searching, best first, with reasoning preambles removed.
 
     Only a leading <think> block counts as reasoning, so a tag quoted inside the answer survives.
-    A closer with no opener (the opener was in the prompt template) ends the reasoning too, but
-    the whole text is kept as a fallback in case that closer was quoted inside the answer.
+    A closer with no opener (the opener was in the prompt template) ends the reasoning too: the
+    text after the LAST such closer is tried first, and the whole text is kept as a fallback in
+    case that closer was quoted inside the answer.
     """
     preamble = _THINK_PREAMBLE.match(text)
     body = text[preamble.end():] if preamble else text
     if _THINK_OPEN.match(body):  # reasoning that never finished: there is no answer
         return []
-    closer = _THINK_CLOSE.search(body)
-    return [body[closer.end():], body] if closer else [body]
+    closers = list(_THINK_CLOSE.finditer(body))
+    return [body[closers[-1].end():], body] if closers else [body]
 
 
 class _Effort:
@@ -62,6 +68,7 @@ class _Effort:
 
     def __init__(self) -> None:
         self.left = _EFFORT
+        self.too_deep = False  # the last failed decode nested deeper than the decoder can go
 
 
 def _trailing_comma(text: str, pos: int) -> int | None:
@@ -101,11 +108,31 @@ def _decode_at(text: str, start: int, effort: _Effort) -> tuple[Any, int, str] |
             effort.left -= len(text)
             text = text[:comma] + text[comma + 1:]
             continue
-        except (ValueError, RecursionError):
+        except RecursionError:
+            effort.left -= _RECURSION_COST
+            effort.too_deep = True
+            return None
+        except ValueError:
             effort.left -= _RECURSION_COST
             return None
         return value, end, text
     return None
+
+
+def _after_failure(text: str, start: int, effort: _Effort) -> int:
+    """Where to look next after the value at `start` failed to decode.
+
+    Normally the next character. After a failure from nesting too deep, starting one bracket
+    further in is still too deep, so a whole stretch of opening brackets is skipped at once.
+    Without this a few thousand stray brackets ahead of the real answer would use up the effort
+    limit on Python versions whose decoder gives up at a depth of about a thousand.
+    """
+    if effort.too_deep:
+        effort.too_deep = False
+        stretch = _DEEP_STRETCH.match(text, start)
+        if stretch is not None:
+            return stretch.end()
+    return start + 1
 
 
 def _decode_whole(text: str, effort: _Effort) -> tuple[bool, Any]:
@@ -122,28 +149,94 @@ def _decode_whole(text: str, effort: _Effort) -> tuple[bool, Any]:
 
 def _scan(text: str, effort: _Effort) -> tuple[bool, Any]:
     """Find the first object or array in `text` that parses, from left to right."""
-    for match in re.finditer(r"[{\[]", text):
-        if effort.left <= 0:
+    position = 0
+    while effort.left > 0:
+        match = _OPEN_BRACKET.search(text, position)
+        if match is None:
             break
         decoded = _decode_at(text, match.start(), effort)
         if decoded is not None:
             return True, decoded[0]
+        position = _after_failure(text, match.start(), effort)
     return False, None
 
 
+def _scan_all(text: str, effort: _Effort) -> list[Any]:
+    """Every outermost object or array in `text` that parses, from left to right."""
+    values: list[Any] = []
+    position = 0
+    while effort.left > 0:
+        match = _OPEN_BRACKET.search(text, position)
+        if match is None:
+            break
+        decoded = _decode_at(text, match.start(), effort)
+        if decoded is None:
+            position = _after_failure(text, match.start(), effort)
+            continue
+        value, position, text = decoded  # go on in the (possibly repaired) text, past this value
+        values.append(value)
+    return values
+
+
+def _fenced(body: str) -> list[str]:
+    """The contents of ``` fenced blocks: those tagged as JSON first, then untagged ones, then
+    blocks in another language. Plain string searches, so no input can make this slow."""
+    ranked: list[tuple[int, int, str]] = []
+    position = 0
+    while True:
+        start = body.find("```", position)
+        end = body.find("```", start + 3) if start >= 0 else -1
+        if end < 0:
+            break
+        block = body[start + 3 : end]
+        head, newline, rest = block.partition("\n")
+        tag = head.strip().lower()
+        if newline and tag in _JSON_TAGS:
+            rank, inner = 0, rest
+        elif newline and not tag:
+            rank, inner = 1, rest
+        elif newline and _FENCE_TAG.match(tag):
+            rank, inner = 2, rest
+        else:
+            rank, inner = 1, block  # no tag line: the whole block is content
+        ranked.append((rank, len(ranked), inner))
+        position = end + 3
+    return [inner for _, _, inner in sorted(ranked)]
+
+
 def _search(body: str, effort: _Effort) -> tuple[bool, Any]:
-    """Try the whole text, then each fenced block, then every bracket in order."""
+    """Try the whole text, then each fenced block (JSON-tagged first), then every bracket in order."""
     ok, value = _decode_whole(body, effort)
     if ok:
         return True, value
-    for fence in _FENCE.finditer(body):
-        inner = fence.group(1)
+    for inner in _fenced(body):
         ok, value = _decode_whole(inner, effort)
         if not ok:
             ok, value = _scan(inner, effort)
         if ok:
             return True, value
     return _scan(body, effort)
+
+
+def candidates(text: str) -> list[Any]:
+    """Every JSON object or array the reply could mean, in order of appearance.
+
+    A reply that is exactly one JSON value has one candidate. Otherwise every outermost value
+    found in the text counts: code the model quoted, an example, and its real answer. The
+    caller decides between them with the schema (see ask_json); nothing is picked by position.
+    """
+    if not isinstance(text, str):
+        return []
+    text = text[:_MAX_REPLY_CHARS]
+    effort = _Effort()
+    for body in _bodies(text):
+        ok, value = _decode_whole(body, effort)
+        if ok:
+            return [value]
+        values = _scan_all(body, effort)
+        if values:
+            return values
+    return []
 
 
 def extract_json(text: str) -> Any:
@@ -154,6 +247,7 @@ def extract_json(text: str) -> Any:
     """
     if not isinstance(text, str):
         raise JSONParseError(f"expected text, got {type(text).__name__}")
+    text = text[:_MAX_REPLY_CHARS]
     effort = _Effort()
     for body in _bodies(text):
         ok, value = _search(body, effort)
@@ -282,7 +376,10 @@ def ask_json(
 
     Before each call: `budget.reserve()` if a budget is given (let BudgetExceeded propagate).
     After each call: `budget.charge(completion)`. Calls use json_mode=True, temperature 0.
-    If the reply does not parse or does not validate, ask again (up to `retries` more times),
+    The reply may hold several JSON values (quoted code, an example, the answer): the one object
+    that satisfies the schema is returned; if several different ones do, the reply is ambiguous
+    and counts as a failure, so JSON quoted from the code under review cannot stand in for the
+    answer. If the reply does not parse or does not validate, ask again (up to `retries` more times),
     appending to the user message what was wrong and the bad reply (truncated to ~2000 chars).
     Raise LLMError (chained) when every attempt fails. The schema root must be type object.
     """
@@ -299,15 +396,30 @@ def ask_json(
         )
         if budget is not None:
             budget.charge(completion)
-        try:
-            value = extract_json(completion.text)
-        except JSONParseError as exc:
-            last_error = exc
+        found = candidates(completion.text)
+        if not found:
+            last_error = JSONParseError("no JSON object or array found in the text")
             prompt = _feedback(user, "it did not contain valid JSON.", completion.text)
             continue
-        errors = validate(value, schema)
-        if not errors:
-            return value
+        # The reply may hold more than one JSON value: literals from quoted code, an example,
+        # the answer. Only values that fit the schema count, and there must be exactly one.
+        fitting: list[dict[str, Any]] = []
+        for value in found:
+            if isinstance(value, dict) and not validate(value, schema):
+                if not any(_same_json(value, other) for other in fitting):
+                    fitting.append(value)
+        if len(fitting) == 1:
+            return fitting[0]
+        if fitting:
+            last_error = ValueError(f"the reply held {len(fitting)} different JSON objects that fit the format")
+            problem = (
+                f"it contained {len(fitting)} different JSON objects that fit the required format, "
+                "so the answer is ambiguous."
+            )
+            prompt = _feedback(user, problem, completion.text)
+            continue
+        first = next((value for value in found if isinstance(value, dict)), found[0])
+        errors = validate(first, schema)
         shown = errors[:_FEEDBACK_MAX_ERRORS]
         if len(errors) > len(shown):
             shown.append(f"... and {len(errors) - len(shown)} more")

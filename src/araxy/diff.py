@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from .gitrun import run_git
 from .types import Finding, Unit
 
 # repo-relative path of a file as it is AFTER the change -> its added or modified line ranges
@@ -65,13 +66,16 @@ def _merge(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return merged
 
 
-def parse_unified_diff(text: str) -> ChangedLines:
+def parse_unified_diff(text: str, *, around_deletions: bool = False) -> ChangedLines:
     """Read a unified diff (`git diff` output) into ChangedLines.
 
     Count only "+" lines, by their line number in the new file. Handle: several files; several
     hunks; renames (use the new path); new files; deleted files (skip); the "No newline at end of
     file" marker line; binary files (skip); paths with spaces and quoted paths; `a/` `b/` prefixes present
-    or absent. A pure deletion inside a file contributes nothing.
+    or absent. A pure deletion inside a file contributes nothing, unless `around_deletions` is
+    set: then the new-file lines just before and just after each run of removed lines that got
+    no replacement are counted too. Use that form to choose what to review, because deleting a
+    validation check changes the code around the gap without adding a line.
     """
     raw: dict[str, list[tuple[int, int]]] = {}
     current: str | None = None  # new path of the file being read; None while skipping it
@@ -80,6 +84,7 @@ def parse_unified_diff(text: str) -> ChangedLines:
     old_left = new_left = 0  # lines of the current hunk still to read, on each side
     new_no = 0  # line number in the new file of the next new-side line
     run_start = 0  # first line of the current run of "+" lines, 0 when not in a run
+    gap = 0  # new-file line that follows removed lines not (yet) replaced by a "+" line, else 0
 
     def close_run() -> None:
         nonlocal run_start
@@ -87,12 +92,19 @@ def parse_unified_diff(text: str) -> ChangedLines:
             raw.setdefault(current, []).append((run_start, new_no - 1))
         run_start = 0
 
+    def close_gap() -> None:
+        nonlocal gap
+        if gap and current is not None and around_deletions:
+            raw.setdefault(current, []).append((max(1, gap - 1), gap))
+        gap = 0
+
     for line in text.split("\n"):
         if old_left > 0 or new_left > 0:
             tag = line[:1]
             if tag == "\\":
                 continue
             if tag == "+" and new_left > 0:
+                gap = 0  # the removed lines were replaced; the "+" lines mark the spot
                 if not run_start:
                     run_start = new_no
                 new_no += 1
@@ -100,8 +112,10 @@ def parse_unified_diff(text: str) -> ChangedLines:
                 continue
             close_run()
             if tag == "-" and old_left > 0:
+                gap = new_no
                 old_left -= 1
                 continue
+            close_gap()
             if tag in (" ", "") and old_left > 0 and new_left > 0:
                 old_left -= 1
                 new_left -= 1
@@ -109,6 +123,7 @@ def parse_unified_diff(text: str) -> ChangedLines:
                 continue
             old_left = new_left = 0  # malformed or truncated hunk: read this line as a header
         close_run()
+        close_gap()
         if line.startswith("diff --git "):
             current, old_path = None, None
             git_prefixed = _git_header_prefixed(line[len("diff --git ") :])
@@ -139,8 +154,11 @@ def parse_unified_diff(text: str) -> ChangedLines:
             if new_left and not new_no:
                 new_left = 0
                 continue  # new lines cannot start at line 0
+            if not new_left:
+                new_no += 1  # "+N,0" names the line BEFORE the removed lines
             old_left = int(match.group(2) or "1")
     close_run()
+    close_gap()
     return {path: _merge(ranges) for path, ranges in raw.items()}
 
 
@@ -153,23 +171,22 @@ def _check_ref(ref: str) -> None:
 
 
 def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
-    """`git diff --unified=0 --no-color --no-ext-diff base...head` run in `root`.
+    """`git diff --unified=0 --no-color --no-ext-diff --text base...head` run in `root`.
 
-    Argument list, no shell, with a timeout. Reject a base or head that starts with "-" or
+    Argument list, no shell, with a timeout, through araxy.gitrun (hostile repository config
+    and attributes are switched off). Reject a base or head that starts with "-" or
     contains whitespace or control characters (ValueError), so a ref can never be read as an
     option. Raise RuntimeError with git's stderr when git fails.
     """
     _check_ref(base)
     _check_ref(head)
     args = [
-        "git",
-        "-c", "core.quotePath=true",
-        "-c", "core.fsmonitor=false",
         "diff",
         "--unified=0",
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
+        "--text",  # a checked-in .gitattributes ("*.py -diff") must not hide a file as "binary"
         "--no-relative",
         "--src-prefix=a/",
         "--dst-prefix=b/",
@@ -177,14 +194,7 @@ def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
         "--",
     ]
     try:
-        proc = subprocess.run(
-            args,
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=_GIT_TIMEOUT,
-            check=False,
-        )
+        proc = run_git(root, args, timeout=_GIT_TIMEOUT, config=("core.quotePath=true",))
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"git diff timed out after {_GIT_TIMEOUT}s") from exc
     except OSError as exc:
@@ -209,11 +219,17 @@ def units_touching(units: Sequence[Unit], changed: ChangedLines) -> list[Unit]:
 def mark_introduced(findings: Sequence[Finding], changed: ChangedLines) -> None:
     """Set each finding's `introduced_by_change`, in place.
 
-    True when the finding's own line range, or any of its evidence lines, falls on a changed
-    line of that file; False otherwise.
+    True when the change touched the flaw: the finding's own line range, any of its evidence
+    lines, or any line of its flow (from the entry point to the sink, `flow_line..flow_end_line`
+    of `flow_file`) falls on a changed line of that file; False otherwise. The flow span is what
+    catches a change that arms an old sink: new attacker input a line above it, or a check
+    removed in between (pass ChangedLines parsed with `around_deletions=True` for the latter).
     """
     for finding in findings:
         hit = _touches(finding.line, finding.end_line, changed.get(finding.file, ()))
         if not hit:
             hit = any(_touches(e.line, e.line, changed.get(e.file, ())) for e in finding.evidence)
+        if not hit and finding.flow_file and finding.flow_line > 0:
+            end = max(finding.flow_line, finding.flow_end_line)
+            hit = _touches(finding.flow_line, end, changed.get(finding.flow_file, ()))
         finding.introduced_by_change = hit

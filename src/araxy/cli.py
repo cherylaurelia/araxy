@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -17,10 +18,11 @@ from .bench import BenchResult, Case, load_cases, render_bench, run_bench
 from .budget import Budget
 from .chunker import chunk_file
 from .diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, units_touching
+from .gitrun import run_git
 from .llm import ChatModel, LLMError
 from .llm_openai import OpenAICompatModel
 from .report_md import render_markdown
-from .repo import iter_source_files
+from .repo import detect_language, iter_source_files
 from .sarif import to_json, to_sarif
 from .scope import Scope, ScopeError
 from .swarm import Swarm
@@ -56,7 +58,9 @@ class _Plan:
     units: list[Unit]
     total_units: int
     sources: list[SourceFile] = field(default_factory=list)
-    changed: ChangedLines | None = None
+    changed: ChangedLines | None = None  # PR mode: lines the change added, or next to ones it removed
+    # PR mode: source files the change touched that could not be reviewed, as error lines.
+    errors: list[str] = field(default_factory=list)
 
 
 def _int_at_least(minimum: int) -> Callable[[str], int]:
@@ -185,14 +189,7 @@ class _Progress:
 def _git(root: Path, *args: str) -> str:
     """Run one read-only git command in root and return its trimmed stdout; RuntimeError on failure."""
     try:
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=_GIT_TIMEOUT,
-            check=False,
-        )
+        proc = run_git(root, list(args), timeout=_GIT_TIMEOUT)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"git {args[0]} timed out after {_GIT_TIMEOUT}s") from exc
     except OSError as exc:
@@ -203,35 +200,51 @@ def _git(root: Path, *args: str) -> str:
 
 
 def _changed_lines(root: Path, base: str, head: str) -> ChangedLines:
-    """The lines base...head changed, keyed by path relative to root.
+    """The lines base...head touched, keyed by path relative to root: the lines it added, and
+    the lines on either side of ones it removed without a replacement.
 
     The files are read from the working tree, so it must have `head` checked out.
     """
-    changed = parse_unified_diff(git_diff(root, base, head))
+    diff = git_diff(root, base, head)
     if _git(root, "rev-parse", "--verify", f"{head}^{{commit}}") != _git(
         root, "rev-parse", "--verify", "HEAD^{commit}"
     ):
         raise RuntimeError(f"the working tree is not at {head!r}; check it out first, araxy reads files from disk")
     prefix = _git(root, "rev-parse", "--show-prefix")
-    return {path[len(prefix):]: ranges for path, ranges in changed.items() if path.startswith(prefix)}
+    touched = parse_unified_diff(diff, around_deletions=True)
+    return {path[len(prefix):]: ranges for path, ranges in touched.items() if path.startswith(prefix)}
 
 
 def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: str) -> _Plan:
     """Collect the files and units to review; in PR mode keep only the units the change touched."""
     scope = Scope(path)
-    sources = list(iter_source_files(scope.root, include=args.include, exclude=args.exclude))
+    touched = _changed_lines(scope.root, base, head) if base is not None else None
+    skipped: dict[str, str] = {}
+    # Files the change touched are reviewed even when their path or header says "vendored" or
+    # "generated": the author of the change chose both.
+    sources = list(
+        iter_source_files(
+            scope.root, include=args.include, exclude=args.exclude, force=set(touched or ()), skipped=skipped
+        )
+    )
     units = [unit for source in sources for unit in chunk_file(source)]
     total = len(units)
-    changed = None
-    if base is not None:
-        changed = _changed_lines(scope.root, base, head)
-        units = units_touching(units, changed)
+    errors: list[str] = []
+    if touched is not None:
+        units = units_touching(units, touched)
+        # A changed source file that was not read must not look like a clean review.
+        errors = [
+            f"changed but not reviewed: {changed_path} ({skipped[changed_path]})"
+            for changed_path in sorted(touched)
+            if changed_path in skipped and detect_language(changed_path) is not None
+        ]
     return _Plan(
         files={s.path: s.text for s in sources},
         units=units,
         total_units=total,
         sources=sources,
-        changed=changed,
+        changed=touched,
+        errors=errors,
     )
 
 
@@ -255,6 +268,7 @@ def _review(
     result = swarm.scan(plan.units)
     if plan.changed is not None:
         mark_introduced(result.findings, plan.changed)
+    result.errors = [*plan.errors, *result.errors]
     return result
 
 
@@ -286,6 +300,7 @@ def _plan_text(plan: _Plan, label: str, max_calls: int | None, console: _Console
     if plan.changed is not None:
         lines.append(f"{len(plan.units)} of {plan.total_units} units touch the change")
     lines.append(f"{len(plan.files)} files, {len(plan.units)} units to review")
+    lines.extend(console.clean(error) for error in plan.errors)
     for path in sorted(by_file):
         lines.append(f"  {console.clean(path)}")
         for unit in by_file[path]:
@@ -302,6 +317,7 @@ def _plan_dict(plan: _Plan, label: str, max_calls: int | None) -> dict[str, Any]
         "units": [{"id": u.id, "file": u.file, "start_line": u.start_line, "end_line": u.end_line, "name": u.name}
                   for u in plan.units],
         "total_units": plan.total_units,
+        "errors": list(plan.errors),
         "min_model_calls": len(plan.units) if max_calls is None else min(len(plan.units), max_calls),
         "max_model_calls": max_calls,
     }
@@ -343,14 +359,45 @@ def _render(result: ScanResult, fmt: str, target: str) -> str:
     return render_markdown(result, target=target)
 
 
+def _write_file(path: str, data: bytes) -> None:
+    """Write `data` to `path` without following a symlink there and without leaving half a file.
+
+    The report often lands inside the checkout under review, where the author of the change may
+    have committed a symlink under the report's name. The data goes to a new temporary file in
+    the same directory, which then replaces whatever is at `path` (a symlink is replaced, not
+    followed).
+    """
+    target = Path(path)
+    handle, temporary = tempfile.mkstemp(prefix=".araxy-", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        mask = os.umask(0)
+        os.umask(mask)
+        os.chmod(temporary, 0o666 & ~mask)
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def _emit(text: str, output: str | None, console: _Console) -> None:
-    """Write the report to --output or stdout, with the API key redacted."""
+    """Write the report to --output or stdout, with the API key redacted.
+
+    The text is fully rendered and encoded before anything is opened, and characters the
+    destination cannot encode (a lone surrogate from model output, for one) are replaced, so a
+    bad character can neither abort the report nor truncate the file.
+    """
     text = console.redact(text)
     if output is None:
-        sys.stdout.write(text)
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        sys.stdout.write(text.encode(encoding, "replace").decode(encoding, "replace"))
         sys.stdout.flush()
     else:
-        Path(output).write_text(text, encoding="utf-8")
+        _write_file(output, text.encode("utf-8", "replace"))
 
 
 def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Console) -> int:
@@ -367,7 +414,7 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
         else:
             text = _plan_text(plan, target, args.max_calls, console)
         _emit(text, args.output, console)
-        return EXIT_CLEAN
+        return EXIT_INCOMPLETE if plan.errors else EXIT_CLEAN
     assert model is not None
     console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.files)} files with {model.name}")
     result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console)
@@ -434,7 +481,9 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
     araxy scan [PATH]            review every source file under PATH (default ".")
     araxy pr [PATH] --base REF [--head REF]
                                  review only the code a change touched (git diff REF...HEAD),
-                                 and mark findings the change introduced
+                                 and mark findings the change introduced (it touched a line
+                                 between the entry point and the sink); a changed source
+                                 file that cannot be reviewed is an error
     araxy bench CASES.json       run the CVE review benchmark and print the score table
 
     Common options:
@@ -446,7 +495,7 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
       --min-confidence F               default 0.6
       --fail-on {critical,high,medium,low,never}   default high: exit 1 if a finding at or
                                        above this severity is reported (in `pr`, only findings
-                                       introduced by the change count)
+                                       whose flow the change touched count)
       --model/--base-url               override ARAXY_MODEL / ARAXY_BASE_URL (the key is only
                                        ever read from ARAXY_API_KEY, never from a flag)
       --dry-run                        list the files and units that would be reviewed, and

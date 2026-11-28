@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
+from .gitrun import run_git
 from .scope import Scope, ScopeError
 from .types import SourceFile
 
@@ -44,27 +45,24 @@ _BINARY_PROBE = 8192
 
 def detect_language(path: str | Path) -> str | None:
     """The language of a file by its extension, or None if Araxy does not review that kind."""
-    suffix = PurePosixPath(os.fspath(path).replace("\\", "/")).suffix.lower()
+    suffix = PurePosixPath(os.fspath(path)).suffix.lower()
     return LANGUAGES.get(suffix)
 
 
 def _git_files(root: Path) -> list[str] | None:
     """Repo-relative paths from `git ls-files`, or None when root is not in a git work tree."""
     try:
-        proc = subprocess.run(
-            ["git", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false",
-             "ls-files", "-co", "--exclude-standard", "-z"],
-            cwd=str(root),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
+        proc = run_git(
+            root,
+            ["ls-files", "-co", "--exclude-standard", "-z"],
             timeout=_GIT_TIMEOUT,
-            check=False,
+            config=("core.quotePath=false",),
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
         return None
-    return [p for p in proc.stdout.decode("utf-8", "replace").split("\0") if p]
+    return [os.fsdecode(p) for p in proc.stdout.split(b"\0") if p]
 
 
 def _walk_files(root: Path) -> list[str]:
@@ -102,6 +100,8 @@ def iter_source_files(
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     max_bytes: int = 400_000,
+    force: Collection[str] = (),
+    skipped: dict[str, str] | None = None,
 ) -> Iterator[SourceFile]:
     """Yield the reviewable source files under `root`, in sorted path order.
 
@@ -116,29 +116,54 @@ def iter_source_files(
     - Test code is kept (bugs in tests are rarely interesting, but that is the caller's call).
     - `include` / `exclude` are glob patterns matched against the repo-relative path with
       fnmatch; exclude wins. Empty include means everything.
+    - `force` names paths that are reviewed even if they look vendored or generated. PR mode
+      passes the files a change touched: whoever wrote the change also chose its file names and
+      header comments, so those must not be able to switch the review off.
+    - `skipped`, when given, is filled with path -> reason for every file of a known language
+      that was listed but not yielded, other than by `include` / `exclude`.
     - Paths in the result are repo-relative with forward slashes. Decode as UTF-8, errors="replace".
     """
     scope = Scope(root)
     listed = _git_files(scope.root)
     candidates = listed if listed is not None else _walk_files(scope.root)
+    forced = set(force)
+
+    def skip(rel: str, reason: str) -> None:
+        if skipped is not None:
+            skipped[rel] = reason
+
     for rel in sorted(set(candidates)):
-        rel = rel.replace("\\", "/")
+        if os.sep != "/":
+            rel = rel.replace(os.sep, "/")
         language = detect_language(rel)
-        if language is None or _is_vendored(rel) or not _selected(rel, include, exclude):
+        if language is None or not _selected(rel, include, exclude):
+            continue
+        if rel not in forced and _is_vendored(rel):
+            skip(rel, "vendored or generated path")
             continue
         try:
             real = scope.resolve(rel)
         except ScopeError:
+            skip(rel, "resolves outside the scan root")
             continue
         if any(part.is_symlink() for part in _chain(scope.root, rel)):
+            skip(rel, "symbolic link")
             continue
         try:
             text = scope.read_text(rel, max_bytes=max_bytes)
             with open(real, "rb") as handle:
                 probe = handle.read(_BINARY_PROBE)
-        except (ScopeError, OSError):
+        except ScopeError as exc:
+            skip(rel, "too large" if "larger than" in str(exc) else "not a readable regular file")
             continue
-        if b"\x00" in probe or _says_generated(text):
+        except OSError:
+            skip(rel, "not a readable regular file")
+            continue
+        if b"\x00" in probe:
+            skip(rel, "binary content")
+            continue
+        if rel not in forced and _says_generated(text):
+            skip(rel, "marked as generated")
             continue
         yield SourceFile(path=rel, language=language, text=text)
 

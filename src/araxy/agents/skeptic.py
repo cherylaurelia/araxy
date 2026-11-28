@@ -6,8 +6,8 @@ import re
 from collections.abc import Sequence
 from typing import Any, ClassVar
 
-from ..types import Evidence, Hypothesis, Snippet, Unit, Verdict
-from .base import StepAgent, fence, fence_context
+from ..types import Evidence, Hypothesis, Snippet, Unit, Verdict, split_lines
+from .base import StepAgent, defang, fence, fence_context
 
 MAX_EVIDENCE = 8
 _FIELD_CHARS = 600  # longest claim field shown to the model; claims are model-written, untrusted
@@ -17,7 +17,7 @@ _LINE_PREFIX = re.compile(r"^\s*\d+\s*\|")
 
 def _clean(text: str) -> str:
     """One line of claim text: whitespace collapsed, so it cannot fake a closing tag, and capped."""
-    flat = " ".join(str(text).split())
+    flat = defang(" ".join(str(text).split()))
     return flat if len(flat) <= _FIELD_CHARS else flat[: _FIELD_CHARS - 3] + "..."
 
 
@@ -56,7 +56,7 @@ def _holds_line(start: int, end: int, line: int) -> bool:
 def _contains_quote(text: str, quote: str) -> bool:
     """Whether the first non-blank line of the quote appears in some line of `text`."""
     needle = next((n for n in map(_normalise, quote.splitlines()) if n), "")
-    return bool(needle) and any(needle in _normalise(row) for row in text.splitlines())
+    return bool(needle) and any(needle in _normalise(row) for row in split_lines(text))
 
 
 def _file_for(unit: Unit, context: Sequence[Snippet], line: int, quote: str) -> str:
@@ -79,9 +79,12 @@ def _file_for(unit: Unit, context: Sequence[Snippet], line: int, quote: str) -> 
 
 def _confidence(value: Any) -> float:
     """A number clamped to 0..1; anything unusable is 0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or math.isnan(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0.0
-    return min(1.0, max(0.0, float(value)))
+    if isinstance(value, float) and math.isnan(value):
+        return 0.0
+    # Compared before any conversion: an integer too large for a float must not raise.
+    return 1.0 if value >= 1 else 0.0 if value <= 0 else float(value)
 
 
 class SkepticAgent(StepAgent):

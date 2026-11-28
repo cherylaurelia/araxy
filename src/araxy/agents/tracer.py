@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from ..types import EntryPoint, Flow, Snippet, Unit
-from .base import StepAgent, fence, fence_context
+from .base import StepAgent, defang, fence, fence_context
 
 MAX_FLOWS = 6
 MAX_NEEDS = 4
@@ -40,11 +40,11 @@ def _strings(value: object) -> tuple[str, ...]:
 
 def _entry_note(entry: EntryPoint) -> str:
     """The entry point as one-line fields, so model-written text cannot fake prompt structure."""
-    where = f" in {_text(entry.function)}" if entry.function.strip() else ""
+    where = f" in {defang(_text(entry.function))}" if entry.function.strip() else ""
     return (
         "<entry>\n"
-        f"attacker-controlled input: {_text(entry.input)}{where} (line {entry.line})\n"
-        f"why the attacker controls it: {_text(entry.reason)}\n"
+        f"attacker-controlled input: {defang(_text(entry.input))}{where} (line {entry.line})\n"
+        f"why the attacker controls it: {defang(_text(entry.reason))}\n"
         "</entry>"
     )
 

@@ -175,7 +175,9 @@ def test_one_failing_unit_does_not_stop_the_scan() -> None:
     assert result.findings == []
     (error,) = result.errors
     assert error.startswith("app.py:") and "JSON" in error
-    assert result.stats["errors"] == 1 and result.stats["units"] == len(units())
+    # the failed unit is an error, not a reviewed unit
+    assert result.stats["errors"] == 1
+    assert result.stats["units"] == len(units()) - 1 and result.stats["units_total"] == len(units())
     assert [d["message"] for k, d in events if k == "error"] == [error]
 
 
@@ -224,3 +226,63 @@ def test_model_errors_raised_directly_are_per_unit() -> None:
     result = Swarm(ScriptedModel(fn), files=FILES).scan(units())
     assert len(result.errors) == len(units())
     assert all("server down" in e for e in result.errors)
+
+
+# --- review fixes -------------------------------------------------------------------------------
+
+
+def test_an_unexpected_exception_in_one_unit_does_not_discard_the_scan() -> None:
+    script = Script()
+
+    def flaky(system: str, user: str) -> str:
+        if system.startswith(SurfaceAgent.SYSTEM) and '<code file="helpers.py"' in user:
+            raise OverflowError("int too large to convert to float")
+        return script(system, user)
+
+    model = ScriptedModel(flaky)
+    result = Swarm(model, files=FILES, symbols=SymbolIndex(SOURCES)).scan(units())
+    assert len(result.findings) == 2
+    (error,) = result.errors
+    assert error.startswith("helpers.py:") and "unexpected OverflowError" in error
+    assert result.stats["errors"] == 1
+
+
+def test_budget_running_out_at_the_reporter_keeps_the_confirmed_finding() -> None:
+    # surface, tracer, hypothesis, sceptic: four calls; the reporter would be the fifth
+    s, model = swarm(Script(), budget=Budget(max_calls=4), concurrency=1)
+    result = s.scan(units())
+    assert len(model.calls) == 4
+    assert result.budget_exhausted is True
+    (finding,) = result.findings
+    assert finding.title == "Command injection in run" and finding.severity == "medium"
+    assert result.stats["confirmed"] == 1
+
+
+def test_units_the_budget_turned_away_are_not_counted_as_reviewed() -> None:
+    s, _ = swarm(Script(), budget=Budget(max_calls=1), concurrency=8)
+    result = s.scan(units())
+    assert result.stats["units"] == 1
+    assert result.stats["units_total"] == len(units())
+
+
+def test_a_finding_whose_evidence_is_all_in_another_file_points_at_that_file() -> None:
+    class HelperOnly(Script):
+        def __call__(self, system: str, user: str) -> str:
+            if system.startswith(SkepticAgent.SYSTEM) and "in run:" not in user:
+                return json.dumps({"status": "confirmed", "reasoning": "r", "confidence": 0.8, "evidence": [
+                    {"line": line_of("helpers.py", "subprocess.run("), "quote": "return subprocess.run(text, shell=True)"}]})
+            return super().__call__(system, user)
+
+    result = swarm(HelperOnly())[0].scan(units())
+    proxy = next(f for f in result.findings if f.title == "Command injection in proxy")
+    assert (proxy.file, proxy.line) == ("helpers.py", line_of("helpers.py", "subprocess.run("))
+    assert proxy.line <= len(FILES[proxy.file].splitlines())
+    # the flow itself still runs through the unit that was reviewed
+    assert proxy.flow_file == "app.py" and proxy.flow_line == line_of("app.py", 'args["t"]')
+
+
+def test_findings_carry_the_span_from_entry_point_to_sink() -> None:
+    result = swarm(Script())[0].scan(units())
+    run = next(f for f in result.findings if f.title == "Command injection in run")
+    assert run.flow_file == "app.py"
+    assert (run.flow_line, run.flow_end_line) == (line_of("app.py", 'args["cmd"]'), line_of("app.py", "os.system"))

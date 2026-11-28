@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any
 
 from .types import SEVERITIES, Evidence, Finding, ScanResult
@@ -37,9 +38,9 @@ def render_markdown(result: ScanResult, *, title: str = "Araxy security review",
     Model-written text is untrusted: escape pipes in table cells, and make sure text containing
     backticks or fences cannot break out of a code block (pick a longer fence). No HTML.
     """
-    blocks: list[str] = [f"# {_plain(title) or 'Araxy security review'}"]
+    blocks: list[str] = [f"# {_label(title) or 'Araxy security review'}"]
     if target:
-        blocks.append(f"**Target:** {_plain(target)}")
+        blocks.append(f"**Target:** {_label(target)}")
     findings = result.findings
     blocks.append(_summary_line(findings))
     if findings:
@@ -159,14 +160,37 @@ def _fence(body: str) -> str:
     return f"{fence}\n{body}\n{fence}"
 
 
+def _visible(text: str) -> str:
+    """The text with control and format characters (escape sequences, bidi overrides, zero-width
+    characters) shown as U+FFFD, so a report printed to a terminal cannot move the cursor, retitle
+    the window or hide a finding. Tabs are kept."""
+    return "".join(
+        "\ufffd" if ch != "\t" and unicodedata.category(ch) in ("Cc", "Cf", "Cs") else ch for ch in text
+    )
+
+
 def _flatten(text: Any) -> str:
     """The text on one line: every kind of line break becomes a space, outer whitespace dropped."""
-    return " ".join(part.strip() for part in str(text).splitlines() if part.strip())
+    return _visible(" ".join(part.strip() for part in str(text).splitlines() if part.strip()))
 
 
 def _one_line(text: Any) -> str:
     """Code on one line with its indentation kept: line breaks become spaces."""
-    return " ".join(str(text).splitlines()).rstrip()
+    return _visible(" ".join(str(text).splitlines()).rstrip())
+
+
+_ZERO_WIDTH = "\u200b"
+_WWW = re.compile(r"(?i)\bwww\.")
+
+
+def _defuse(text: str) -> str:
+    """Stop renderers from turning bare URLs into links and "@name" into a notification.
+
+    Autolinking and mentions work on plain text, where escaping does not reach, so a zero-width
+    space is put inside the pattern instead. The text reads the same.
+    """
+    text = text.replace("://", ":" + _ZERO_WIDTH + "//").replace("@", "@" + _ZERO_WIDTH)
+    return _WWW.sub(lambda m: m.group(0)[:-1] + _ZERO_WIDTH + ".", text)
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -176,6 +200,11 @@ def _truncate(text: str, limit: int) -> str:
 
 def _plain(text: Any) -> str:
     """Untrusted text as one line of literal Markdown: every significant character escaped."""
+    return "".join("\\" + ch if ch in _CELL_SPECIAL else ch for ch in _defuse(_flatten(text)))
+
+
+def _label(text: Any) -> str:
+    """The operator's own title or target, escaped like `_plain` but otherwise left as typed."""
     return "".join("\\" + ch if ch in _CELL_SPECIAL else ch for ch in _flatten(text))
 
 
@@ -193,7 +222,7 @@ def _prose(text: Any) -> str:
 
 def _inline(text: Any) -> str:
     """Untrusted text as one line that keeps code spans but cannot start a block or emit HTML."""
-    out = _escape_spans(_flatten(text))
+    out = _escape_spans(_defuse(_flatten(text)))
     out = _LEADING_MARK.sub(lambda m: "\\" + m.group(0), out)
     return _LEADING_ORDERED.sub(lambda m: f"{m.group(1)}\\{m.group(2)}", out)
 

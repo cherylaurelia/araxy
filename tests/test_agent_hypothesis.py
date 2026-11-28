@@ -157,7 +157,8 @@ def test_hostile_flow_text_is_flattened_to_one_line() -> None:
     lines = text.splitlines()
     assert lines[0] == "<flow>" and lines[-1] == "</flow>"
     assert len(lines) == 7
-    assert text.count("</flow>") == 2  # the forged one is mid-line, never on its own line
+    assert text.count("</flow>") == 1  # the forged one is mid-line with its brackets defanged
+    assert "\u2039/flow\u203a" in text and "\u2039/code\u203a" in text
     assert all(len(line) < 1000 for line in lines)
 
 

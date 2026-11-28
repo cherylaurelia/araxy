@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .agents.hypothesis import normalise_cwe
 from .types import Finding
 
 
@@ -172,6 +173,11 @@ def _normal_path(path: str) -> str:
     return cleaned
 
 
+def _cwe(value: object) -> str:
+    """A weakness id in one form ("CWE-78" for "78", "cwe-078", "CWE-78: ..."); else the text upper-cased."""
+    return normalise_cwe(value) or str(value).strip().upper()
+
+
 def score_case(case: Case, findings: Sequence[Finding], *, line_slack: int = 3) -> CaseScore:
     """Match findings to expected flaws.
 
@@ -188,7 +194,7 @@ def score_case(case: Case, findings: Sequence[Finding], *, line_slack: int = 3) 
             if not _hits(finding, exp, line_slack):
                 continue
             hit_any = True
-            cwe_ok = not exp.cwe or exp.cwe.strip().upper() == str(finding.cwe).strip().upper()
+            cwe_ok = not exp.cwe.strip() or _cwe(exp.cwe) == _cwe(finding.cwe)
             status[i] = max(status[i], 2 if cwe_ok else 1)
         if not hit_any:
             false_positives += 1

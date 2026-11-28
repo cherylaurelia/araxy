@@ -46,6 +46,7 @@ class _Outcome:
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(_COUNTERS, 0))
     error: str = ""
     budget_exhausted: bool = False
+    reviewed: bool = False  # the first step ran, so the unit was actually looked at
 
 
 class Swarm:
@@ -61,8 +62,8 @@ class Swarm:
       rest in stats (refuted, uncertain, dropped_evidence).
     - `models` may map a step name ("surface", "tracer", "hypothesis", "skeptic", "reporter")
       to a different ChatModel, so a stronger model can be used for one step; others use `model`.
-    - One failing unit must not stop the scan: catch LLMError per unit, record it in
-      result.errors ("<unit id>: <message>") and go on. BudgetExceeded stops submitting new work,
+    - One failing unit must not stop the scan: catch LLMError (and any unexpected exception)
+      per unit, record it in result.errors ("<unit id>: <message>") and go on. BudgetExceeded stops submitting new work,
       lets running units finish or fail fast, and sets result.budget_exhausted.
     - Never executes or imports the code under review.
     - Deterministic output: findings are deduped and ranked (araxy.dedupe.dedupe) regardless of
@@ -138,7 +139,8 @@ class Swarm:
 
         ordered = [outcomes[i] for i in sorted(outcomes)]
         after = self.budget.summary()
-        stats: dict[str, Any] = {"units": len(ordered)}
+        # "units" counts units a model actually looked at, not ones the budget turned away.
+        stats: dict[str, Any] = {"units": sum(o.reviewed for o in ordered), "units_total": len(units)}
         for name in _COUNTERS:
             stats[name] = sum(o.counts[name] for o in ordered)
         errors = [o.error for o in ordered if o.error]
@@ -170,13 +172,18 @@ class Swarm:
         try:
             if stop.is_set():
                 raise BudgetExceeded("budget spent before this unit started")
-            for entry in self.surface.run(unit):
+            entries = self.surface.run(unit)
+            outcome.reviewed = True
+            for entry in entries:
                 outcome.counts["entry_points"] += 1
                 self._follow(unit, entry, outcome)
         except BudgetExceeded:
             outcome.budget_exhausted = True
         except LLMError as exc:
             outcome.error = f"{unit.id}: {exc}"
+            self._emit("error", {"unit_id": unit.id, "message": outcome.error})
+        except Exception as exc:  # noqa: BLE001 - one unit's surprise must not discard the whole scan
+            outcome.error = f"{unit.id}: unexpected {type(exc).__name__}: {str(exc)[:300]}"
             self._emit("error", {"unit_id": unit.id, "message": outcome.error})
         self._emit("unit_done", {"unit_id": unit.id, "findings": len(outcome.findings)})
         return outcome
@@ -227,6 +234,14 @@ class Swarm:
                 outcome.counts["uncertain"] += 1
                 continue
             outcome.counts["confirmed"] += 1
-            finding = self.reporter.run(unit, hypothesis, replace(verdict, evidence=tuple(kept)))
+            confirmed = replace(verdict, evidence=tuple(kept))
+            out_of_budget: BudgetExceeded | None = None
+            try:
+                finding = self.reporter.run(unit, hypothesis, confirmed)
+            except BudgetExceeded as exc:
+                # The bug is confirmed; only its write-up is missing. Keep it, then stop.
+                finding, out_of_budget = self.reporter.fallback(unit, hypothesis, confirmed), exc
             outcome.findings.append(finding)
             self._emit("finding", {"unit_id": unit.id, "finding": finding, "title": finding.title})
+            if out_of_budget is not None:
+                raise out_of_budget

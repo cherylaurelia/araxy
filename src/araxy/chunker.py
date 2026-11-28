@@ -313,7 +313,10 @@ def _python_finder(lines: list[str]) -> _Finder:
 # Ruby
 
 _RUBY_START = re.compile(r"(def|class|module)\b\s*(?:self\.)?([^\s(;<]*)")
-_RUBY_DO = re.compile(r"\bdo\s*(?:\|[^|]*\|)?\s*$")
+_RUBY_DO = re.compile(r"\bdo(?:\s*\|[^|]*\|)?$")  # applied to the end of a right-stripped line
+# Header patterns only ever need the start (or, for a Ruby `do`, the end) of a line. Matching is
+# limited to this many characters, so one enormous line cannot make any pattern slow.
+_MATCH_CHARS = 400
 _RUBY_ONE_LINE = re.compile(r"[;\s]end\s*$")
 _RUBY_ENDLESS = re.compile(r"def\s+[\w.?!]+(?:\([^)]*\)\s*=|\s+=)(?![=~])")
 _RUBY_END = re.compile(r"end\b")
@@ -379,11 +382,12 @@ def _ruby_finder(lines: list[str]) -> _Finder:
         while i <= hi:
             code = codes[i]
             text = code.strip() if code is not None else ""
-            match = _RUBY_START.match(text) if text and _indent(lines[i]) == indent else None
-            if not text or _indent(lines[i]) != indent or not (match or _RUBY_DO.search(text)):
+            head, tail = text[:_MATCH_CHARS], text[-_MATCH_CHARS:]
+            match = _RUBY_START.match(head) if text and _indent(lines[i]) == indent else None
+            if not text or _indent(lines[i]) != indent or not (match or _RUBY_DO.search(tail)):
                 i += 1
                 continue
-            if match and (_RUBY_ONE_LINE.search(text) or _RUBY_ENDLESS.match(text)):
+            if match and (_RUBY_ONE_LINE.search(tail) or _RUBY_ENDLESS.match(head)):
                 end = i
             else:
                 candidates = ends.get(indent, [])
@@ -599,6 +603,7 @@ _NOT_NAMES = frozenset(
 
 def _brace_name(header: str, language: str) -> tuple[str, bool]:
     """(identifier, is_container) for a block whose header code is `header`."""
+    header = header[:_MATCH_CHARS]
     container = _CONTAINER.search(header) is not None or header.startswith('extern ""')
     if language in ("c", "cpp") and "(" in header:
         container = False  # `struct node *make(int v) {` is a function returning a struct

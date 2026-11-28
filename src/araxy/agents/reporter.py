@@ -4,8 +4,8 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 from ..llm import LLMError
-from ..types import SEVERITIES, Finding, Hypothesis, Unit, Verdict
-from .base import StepAgent, fence
+from ..types import SEVERITIES, Finding, Hypothesis, Unit, Verdict, split_lines
+from .base import StepAgent, defang, fence
 
 _TEXT_CHARS = 2000
 _FIELD_CHARS = 600
@@ -13,13 +13,23 @@ _FIELD_CHARS = 600
 
 def _flat(text: object, limit: int = _FIELD_CHARS) -> str:
     """Model-written text on one line, capped, so it cannot fake the prompt's structure."""
-    return " ".join(str(text).split())[:limit]
+    return defang(" ".join(str(text).split())[:limit])
 
 
 def _text(value: object, limit: int = _TEXT_CHARS) -> str:
     if not isinstance(value, str):
         return ""
     return value.strip()[:limit].rstrip()
+
+
+def _sink_is_in(unit: Unit, sink: str, line: int) -> bool:
+    """Whether `line` of the unit really holds the sink. A sink found in a fetched definition has
+    a line number of ANOTHER file, which can fall inside the unit's range by coincidence."""
+    rows = split_lines(unit.text)
+    if not unit.start_line <= line < unit.start_line + len(rows):
+        return False
+    needle = " ".join(sink.split())
+    return bool(needle) and needle in " ".join(rows[line - unit.start_line].split())
 
 
 class ReporterAgent(StepAgent):
@@ -74,12 +84,17 @@ Reply with exactly this JSON shape:
         """Ask once and assemble the Finding.
 
         id "" (assigned later by dedupe); title, cwe, impact from the hypothesis; confidence and
-        evidence from the verdict; file = unit.file; line = the smallest evidence line in that
-        file, else the flow's sink_line; end_line = the largest such line, else line;
+        evidence from the verdict. The location comes from the evidence, never from a line number
+        paired with the wrong file: evidence in unit.file gives file = unit.file and line..end_line
+        = its smallest and largest line there; when all evidence is in another file (the sink was
+        in a fetched definition), that file and its evidence lines are used; with no evidence at
+        all, unit.file and the flow's sink_line if the unit holds it, else the unit's first line.
+        flow_file / flow_line / flow_end_line = unit.file and the span from the entry point to
+        the sink within the unit (with the unit-file evidence), for PR mode.
         trace = the entry point (as "entry: <function> line <n>: <input>"), then the flow's
         path, then "sink: <sink> (line <n>)". If the model call fails with LLMError, still return a Finding
-        built from the hypothesis and verdict alone, with severity "medium" and the description
-        taken from the verdict's reasoning, so a confirmed bug is never lost to a formatting error.
+        built from the hypothesis and verdict alone (see `fallback`), so a confirmed bug is never
+        lost to a formatting error. BudgetExceeded propagates; the caller uses `fallback`.
         """
         flow, entry = hypothesis.flow, hypothesis.flow.entry
         try:
@@ -98,11 +113,31 @@ Reply with exactly this JSON shape:
             ]))
         except LLMError:
             reply = {}
+        return self._assemble(unit, hypothesis, verdict, reply)
+
+    def fallback(self, unit: Unit, hypothesis: Hypothesis, verdict: Verdict) -> Finding:
+        """The Finding without a write-up, for when the reporter cannot be asked: severity
+        "medium" and the description taken from the verdict's reasoning."""
+        return self._assemble(unit, hypothesis, verdict, {})
+
+    @staticmethod
+    def _assemble(unit: Unit, hypothesis: Hypothesis, verdict: Verdict, reply: dict[str, Any]) -> Finding:
+        flow, entry = hypothesis.flow, hypothesis.flow.entry
         severity = reply.get("severity", "medium")
         description = _text(reply.get("description")) or verdict.reasoning.strip() or hypothesis.title
-        in_file = [e.line for e in verdict.evidence if e.file == unit.file]
-        line = min(in_file) if in_file else flow.sink_line
-        end_line = max(in_file) if in_file else line
+        file = unit.file
+        lines = [e.line for e in verdict.evidence if e.file == file]
+        if not lines and verdict.evidence:
+            file = verdict.evidence[0].file
+            lines = [e.line for e in verdict.evidence if e.file == file]
+        if not lines:
+            lines = [flow.sink_line if _sink_is_in(unit, flow.sink, flow.sink_line) else unit.start_line]
+        # The flow's extent in the unit: entry point, sink (when the unit holds it) and the
+        # evidence quoted from the unit's file.
+        inside = [entry.line] if unit.start_line <= entry.line <= unit.end_line else []
+        if _sink_is_in(unit, flow.sink, flow.sink_line):
+            inside.append(flow.sink_line)
+        inside += [e.line for e in verdict.evidence if e.file == unit.file]
         function = entry.function.strip() or "unknown"
         trace = [f"entry: {function} line {entry.line}: {entry.input}", *flow.path, f"sink: {flow.sink} (line {flow.sink_line})"]
         return Finding(
@@ -111,13 +146,16 @@ Reply with exactly this JSON shape:
             cwe=hypothesis.cwe,
             severity=severity if severity in SEVERITIES else "medium",
             confidence=verdict.confidence,
-            file=unit.file,
-            line=line,
-            end_line=end_line,
+            file=file,
+            line=min(lines),
+            end_line=max(lines),
             description=description,
             impact=hypothesis.impact,
             reproduction=_text(reply.get("reproduction")) or hypothesis.attacker_input,
             fix=_text(reply.get("fix")),
             evidence=list(verdict.evidence),
             trace=trace,
+            flow_file=unit.file if inside else "",
+            flow_line=min(inside, default=0),
+            flow_end_line=max(inside, default=0),
         )

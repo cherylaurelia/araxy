@@ -70,6 +70,9 @@ class OpenAICompatModel:
             raise ValueError("timeout must be positive")
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
+        if any(ord(ch) < 32 or ord(ch) == 127 or ord(ch) > 255 for ch in api_key):
+            # Such a key cannot go in an HTTP header, and the library's error would quote it.
+            raise ValueError("api_key contains a line break or another character that cannot be sent in a header")
         self.name = model
         self._url = base_url.strip().rstrip("/") + "/chat/completions"
         self._api_key = api_key
@@ -166,7 +169,8 @@ class OpenAICompatModel:
         try:
             doc = json.loads(data.decode("utf-8"))
             content = doc["choices"][0]["message"]["content"]
-        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+        except (ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:
+            # ValueError covers bad UTF-8, bad JSON and numbers too long to convert.
             raise LLMError(
                 f"malformed response ({type(exc).__name__}): {self._excerpt(data)}"
             ) from None

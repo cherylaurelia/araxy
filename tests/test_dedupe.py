@@ -21,9 +21,14 @@ def make(**overrides: Any) -> Finding:
 
 def test_same_flaw_by_cwe_and_nearby_lines() -> None:
     a = make()
-    assert same_flaw(a, make(line=18, end_line=18, evidence=[]))
-    assert not same_flaw(a, make(line=19, end_line=19, evidence=[]))
-    assert same_flaw(a, make(line=19, end_line=19, evidence=[]), line_slack=7)
+    lo, hi = min(a.line, a.end_line), max(a.line, a.end_line)
+    # by default the ranges must really overlap: nearness is not sameness
+    assert same_flaw(a, make(line=hi, end_line=hi + 5, evidence=[]))
+    assert not same_flaw(a, make(line=hi + 1, end_line=hi + 1, evidence=[]))
+    assert not same_flaw(a, make(line=hi + 6, end_line=hi + 6, evidence=[]))
+    assert same_flaw(a, make(line=hi + 6, end_line=hi + 6, evidence=[]), line_slack=6)
+    assert not same_flaw(a, make(line=hi + 7, end_line=hi + 7, evidence=[]), line_slack=6)
+    assert lo <= hi
     assert not same_flaw(a, make(file="other.py", evidence=[]))
     assert not same_flaw(a, make(cwe="CWE-78", evidence=[]))
 
@@ -67,10 +72,18 @@ def test_introduced_by_change_merging() -> None:
 
 
 def test_merging_is_transitive_and_order_independent() -> None:
-    chain = [make(line=10, end_line=10, evidence=[]), make(line=16, end_line=16, evidence=[]),
-             make(line=22, end_line=22, evidence=[])]
+    chain = [make(line=10, end_line=16, evidence=[]), make(line=16, end_line=22, evidence=[]),
+             make(line=22, end_line=24, evidence=[])]
     results = {tuple((f.line, f.end_line, f.title) for f in dedupe(list(p))) for p in itertools.permutations(chain)}
-    assert results == {((10, 22, "SQL injection"),)}
+    assert results == {((10, 24, "SQL injection"),)}
+
+
+def test_the_same_weakness_in_neighbouring_functions_stays_separate() -> None:
+    # get_user, get_order, get_item, get_cart, get_pay: five short functions, five injections
+    five = [make(line=n, end_line=n, title=f"SQL injection in f{n}", evidence=[Evidence("app.py", n, f"q{n}")])
+            for n in (3, 8, 13, 18, 23)]
+    assert [(f.line, f.end_line) for f in sorted(dedupe(five), key=lambda f: f.line)] == [
+        (3, 3), (8, 8), (13, 13), (18, 18), (23, 23)]
 
 
 def test_inputs_are_not_mutated() -> None:

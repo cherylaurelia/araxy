@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from ..types import Flow, Hypothesis, Snippet, Unit
-from .base import StepAgent, fence, fence_context
+from .base import StepAgent, defang, fence, fence_context
 
 _TITLE_CHARS = 200
 _TEXT_CHARS = 600
@@ -46,7 +46,7 @@ def _text(value: object, limit: int) -> str:
 
 def _one_line(value: str, limit: int = _FLOW_CHARS) -> str:
     """Untrusted text from an earlier step, flattened to one line so it cannot forge prompt structure."""
-    return " ".join(value.split())[:limit]
+    return defang(" ".join(value.split())[:limit])
 
 
 def _preconditions(value: object) -> tuple[str, ...]:

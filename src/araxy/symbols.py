@@ -10,7 +10,7 @@ from .types import Snippet, SourceFile
 
 _IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*\Z")
 _LAST_IDENT = re.compile(r"([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\(\s*\))?\s*\Z")
-_MAX_LINE = 2000  # longer lines are skipped: minified or generated, and slow to match
+_MAX_LINE = 400  # longer lines are skipped: minified or generated, and slow to match
 
 _N = r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)"
 _PY = [re.compile(rf"^\s*(?:async\s+)?(?:def|class)\s+{_N}\s*[(:\[]")]

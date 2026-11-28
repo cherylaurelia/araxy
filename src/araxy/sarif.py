@@ -44,12 +44,23 @@ def _rule(rule_id: str) -> dict[str, Any]:
     return rule
 
 
-def _fingerprint(finding: Finding) -> str:
-    key = "\0".join((str(finding.cwe), _uri(finding.file), str(finding.title)))
+def _fingerprint(finding: Finding, seen: dict[str, int]) -> str:
+    """A stable identity for the finding that does not move when lines above it are edited.
+
+    Weakness, file, title and the quoted code it rests on. Two findings that still agree on all
+    of those (the same flaw twice in one file) are told apart by their order of appearance, so
+    code scanning does not fold them into one alert.
+    """
+    quotes = sorted({" ".join(str(e.quote).split()) for e in finding.evidence})
+    key = "\0".join((str(finding.cwe), _uri(finding.file), str(finding.title), *quotes))
+    occurrence = seen.get(key, 0)
+    seen[key] = occurrence + 1
+    if occurrence:
+        key = f"{key}\0{occurrence}"
     return hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()
 
 
-def _result(finding: Finding, rule_index: int) -> dict[str, Any]:
+def _result(finding: Finding, rule_index: int, seen: dict[str, int]) -> dict[str, Any]:
     start = _line(finding.line)
     end = max(start, _line(finding.end_line))
     severity = finding.severity if finding.severity in _LEVELS else "info"
@@ -80,7 +91,7 @@ def _result(finding: Finding, rule_index: int) -> dict[str, Any]:
                 }
             }
         ],
-        "partialFingerprints": {"araxy/v1": _fingerprint(finding)},
+        "partialFingerprints": {"araxy/v1": _fingerprint(finding, seen)},
         "properties": {
             "id": finding.id,
             "confidence": finding.confidence,
@@ -115,7 +126,8 @@ def to_sarif(result: ScanResult, *, tool_version: str = "0.1.0") -> dict[str, An
         rule_id = _rule_id(finding)
         if rule_id not in rule_ids:
             rule_ids.append(rule_id)
-    results = [_result(f, rule_ids.index(_rule_id(f))) for f in result.findings]
+    seen: dict[str, int] = {}
+    results = [_result(f, rule_ids.index(_rule_id(f)), seen) for f in result.findings]
     run: dict[str, Any] = {
         "tool": {
             "driver": {
