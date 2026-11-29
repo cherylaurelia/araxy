@@ -59,6 +59,12 @@ def test_at_most_twelve_in_line_order() -> None:
     found, _ = run(reply(*entries))
     assert len(found) == 12
     assert [e.line for e in found] == sorted(e.line for e in found)
+    assert found.dropped == 8  # the cut is counted, not silent
+
+
+def test_nothing_dropped_under_the_cap() -> None:
+    found, _ = run(reply(entry()))
+    assert found.dropped == 0
 
 
 def test_empty_list_is_fine() -> None:

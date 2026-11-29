@@ -60,6 +60,12 @@ def test_flows_capped_deduplicated_and_cleaned() -> None:
     result, _ = run({"flows": [flow(sink="   "), flow(path=None, sanitizers=None, sink="x\n y"), *flows]})
     assert len(result.flows) == 6
     assert result.flows[0].sink == "x y" and result.flows[0].path == () and result.flows[0].sanitizers == ()
+    assert result.dropped == 5  # sinks 5-9; the repeated "sink 0" is a duplicate, not a cut
+
+
+def test_nothing_dropped_under_the_cap() -> None:
+    result, _ = run({"flows": [flow()]})
+    assert result.dropped == 0
 
 
 def test_needs_are_filtered() -> None:

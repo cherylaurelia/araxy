@@ -23,6 +23,8 @@ class TraceResult:
     # Names of functions the data is passed to whose bodies the agent could not see and needs
     # in order to finish the trace. The swarm fetches them and asks again.
     needs: list[str] = field(default_factory=list)
+    # Flows past MAX_FLOWS that were left out, so the scan can report that the trace was cut.
+    dropped: int = 0
 
 
 def _text(value: object, limit: int = _TEXT_CHARS) -> str:
@@ -117,8 +119,8 @@ Reply with exactly this JSON shape:
         """Ask once, showing the unit and any `context` snippets.
 
         Keep a flow only if sink_line is inside the unit or inside one of the context snippets.
-        At most 6 flows; at most 4 needs, each a plain identifier (optionally qualified),
-        excluding symbols already supplied in `context`.
+        At most 6 flows, with `dropped` counting further distinct ones; at most 4 needs, each a
+        plain identifier (optionally qualified), excluding symbols already supplied in `context`.
         """
         parts = [
             "Follow the attacker-controlled data from this entry point to the dangerous operations it "
@@ -133,6 +135,7 @@ Reply with exactly this JSON shape:
 
         spans = [(unit.start_line, unit.end_line), *((s.start_line, s.end_line) for s in context)]
         flows: list[Flow] = []
+        dropped = 0
         seen: set[tuple[int, str]] = set()
         for item in reply["flows"]:
             line = item["sink_line"]
@@ -143,6 +146,9 @@ Reply with exactly this JSON shape:
             if key in seen:
                 continue
             seen.add(key)
+            if len(flows) == MAX_FLOWS:
+                dropped += 1
+                continue
             flows.append(
                 Flow(
                     entry=entry,
@@ -152,8 +158,6 @@ Reply with exactly this JSON shape:
                     sanitizers=_strings(item.get("sanitizers")),
                 )
             )
-            if len(flows) == MAX_FLOWS:
-                break
 
         supplied = {s.symbol for s in context if s.symbol}
         needs: list[str] = []
@@ -167,4 +171,4 @@ Reply with exactly this JSON shape:
             needs.append(name)
             if len(needs) == MAX_NEEDS:
                 break
-        return TraceResult(flows=flows, needs=needs)
+        return TraceResult(flows=flows, needs=needs, dropped=dropped)
