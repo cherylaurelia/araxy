@@ -180,7 +180,8 @@ def _one_line(text: Any) -> str:
 
 
 _ZERO_WIDTH = "\u200b"
-_WWW = re.compile(r"(?i)\bwww\.")
+# No \b: GFM autolinks "www." after "_" too, and "_" is a word character to re.
+_WWW = re.compile(r"(?i)www\.")
 
 
 def _defuse(text: str) -> str:

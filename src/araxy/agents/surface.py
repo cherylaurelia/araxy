@@ -10,6 +10,13 @@ MAX_ENTRY_POINTS = 12
 _TEXT_CHARS = 300
 
 
+class EntryPoints(list):
+    """The entry points kept, plus how many the MAX_ENTRY_POINTS cap left out, so the scan can
+    report that its coverage was cut instead of losing them silently."""
+
+    dropped: int = 0
+
+
 def _text(value: object, limit: int = _TEXT_CHARS) -> str:
     """A model-written string, whitespace collapsed and capped; "" for anything else."""
     if not isinstance(value, str):
@@ -70,9 +77,10 @@ Reply with exactly this JSON shape:
         },
     }
 
-    def run(self, unit: Unit) -> list[EntryPoint]:
+    def run(self, unit: Unit) -> EntryPoints:
         """Ask once. Drop entries whose line is outside unit.start_line..unit.end_line, and
-        duplicates (same function and input). At most 12 are returned, in line order."""
+        duplicates (same function and input). At most 12 are returned, in line order; the
+        result's `dropped` counts the ones past the cap."""
         reply = self.ask(
             "List where attacker-controlled data enters this code. Reply with the JSON object only.\n\n"
             + fence(unit)
@@ -95,4 +103,6 @@ Reply with exactly this JSON shape:
                 EntryPoint(unit_id=unit.id, function=function, line=line, input=what, reason=_text(item.get("reason")))
             )
         found.sort(key=lambda e: e.line)
-        return found[:MAX_ENTRY_POINTS]
+        kept = EntryPoints(found[:MAX_ENTRY_POINTS])
+        kept.dropped = len(found) - len(kept)
+        return kept

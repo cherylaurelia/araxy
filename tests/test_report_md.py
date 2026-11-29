@@ -420,6 +420,14 @@ def test_links_and_images_are_neutralised() -> None:
     assert "!\\[x\\](http:\u200b//evil/p.png) \\[y\\](javascript:1)" in md
 
 
+def test_www_after_an_underscore_is_broken_too() -> None:
+    # GFM autolinks "www." after "_", which is a word character, so \b alone missed it.
+    md = render_markdown(ScanResult(findings=[make_finding(
+        file="src/x_www.evil.example/login.py", title="see _WWW.evil.example/fix", description="a9www.b.c")]))
+    assert "www." not in md.lower()
+    assert "x\\_www\u200b.evil.example" in md
+
+
 def test_code_spans_in_prose_are_kept_verbatim() -> None:
     md = render_markdown(ScanResult(findings=[make_finding(description="Calls `os.system(a|b <c>)` and ``x`y``.")]))
     assert "Calls `os.system(a|b <c>)` and ``x`y``." in md
