@@ -16,7 +16,7 @@ from typing import Any, NoReturn
 from . import __version__
 from .bench import BenchResult, Case, load_cases, render_bench, run_bench
 from .budget import Budget
-from .dedupe import dedupe, rank
+from .dedupe import dedupe, rank, same_flaw
 from .chunker import chunk_file
 from .diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, units_touching
 from .gitrun import run_git
@@ -429,16 +429,32 @@ def _review(
             strong=getattr(args, "strong", False),
             on_event=_Events(_Progress(console, len(plan.units)), trace),
         )
-        result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all")
+        result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all",
+                                apart=getattr(args, "engine", "line") == "graph")
     if plan.changed is not None:
         mark_introduced(result.findings, plan.changed)
     result.errors = [*plan.errors, *result.errors]
     return result
 
 
-def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool) -> ScanResult:
+def _merge_apart(security: Sequence[Finding], bugs: Sequence[Finding]) -> list[Finding]:
+    """`security` findings stay apart (two routes into one dangerous line are two findings); each
+    bug-review finding is merged into the first one it repeats. Ranked and numbered."""
+    out = list(security)
+    for bug in dedupe(bugs):
+        for i, finding in enumerate(out):
+            if same_flaw(finding, bug):
+                out[i] = dedupe([finding, bug])[0]
+                break
+        else:
+            out.append(bug)
+    return [replace(f, id=f"ARX-{n:03d}") for n, f in enumerate(rank(out), 1)]
+
+
+def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool, apart: bool = False) -> ScanResult:
     """The security line's result with the bug review's added: findings ranked together, the call
-    and token counts summed, and the bug review's own counters under "review_" names."""
+    and token counts summed, and the bug review's own counters under "review_" names. With `apart`
+    the security findings are never merged with each other (see _merge_apart)."""
     stats = dict(security.stats) if both else {}
     for name in ("llm_calls", "prompt_tokens", "completion_tokens", "errors"):
         stats[name] = stats.get(name, 0) + bugs.stats.get(name, 0)
@@ -448,7 +464,7 @@ def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool) -> Sca
     for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit"):
         stats[f"review_{name}"] = bugs.stats.get(name, 0)
     return ScanResult(
-        findings=dedupe([*security.findings, *bugs.findings]),
+        findings=_merge_apart(security.findings, bugs.findings) if apart else dedupe([*security.findings, *bugs.findings]),
         stats=stats,
         errors=[*security.errors, *bugs.errors],
         budget_exhausted=security.budget_exhausted or bugs.budget_exhausted,
