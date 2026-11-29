@@ -475,6 +475,8 @@ def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel |
     if not name.strip() and not own:
         return None
     merged = dict(env)
+    if args.model is not None:
+        merged["ARAXY_MODEL"] = args.model
     if name.strip():
         merged["ARAXY_MODEL"] = name.strip()
     for key in own:
