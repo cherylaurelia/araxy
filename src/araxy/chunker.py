@@ -506,6 +506,8 @@ class _Line:
 
 _CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]{1,6}\}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)|[^\\'])'")
 _RUST_RAW = re.compile(r'b?r(#*)"')
+_PHP_HEREDOC = re.compile(r"""<<<[ \t]*(['"]?)([A-Za-z_]\w*)\1""")
+_PHP_OPEN = re.compile(r"<\?(?:php\b|=)", re.IGNORECASE)
 _CPP_RAW = re.compile(r'(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(')
 _REGEX_KEYWORD = re.compile(r"(?:^|[^\w$])(?:return|typeof|case|in|of|delete|void|throw|new|yield|await)$")
 _TRIPLE_QUOTE_ESCAPES = {"java": True, "swift": True, "kotlin": False, "scala": False, "csharp": False}
@@ -548,7 +550,17 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
     string: tuple[str, bool, bool] | None = None  # (terminator, backslash escapes, may span lines)
     templates: list[int] = []  # brace depth inside each open JavaScript `${ ... }`
     directive_continues = False
+    heredoc: str | None = None  # the label that ends the PHP heredoc or nowdoc we are inside
+    html = False  # PHP: after `?>`, until the next `<?php`
     for line in lines:
+        i = 0
+        if heredoc is not None:
+            rest = line.lstrip()
+            if not rest.startswith(heredoc) or _is_ident_char((rest[len(heredoc):] + " ")[0]):
+                out.append(_Line(depth, depth, depth, "", False))
+                continue
+            i = len(line) - len(rest) + len(heredoc)
+            heredoc = None
         if directives and not comment and string is None and (directive_continues or line.lstrip().startswith("#")):
             directive_continues = line.endswith("\\")
             out.append(_Line(depth, depth, depth, line.strip(), True))
@@ -556,9 +568,16 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
         start = peak = depth
         code: list[str] = []
         regex_ends: list[int | None] | None = None  # worked out at the line's first possible regex
-        i, n = 0, len(line)
+        n = len(line)
         while i < n:
             ch = line[i]
+            if html:
+                reopen = _PHP_OPEN.search(line, i)
+                if reopen is None:
+                    break
+                html = False
+                i = reopen.end()
+                continue
             if comment:
                 if line.startswith("*/", i):
                     comment -= 1
@@ -627,6 +646,15 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
             elif ch in "uULR" and language == "cpp" and not _is_ident_char(before) and (raw := _CPP_RAW.match(line, i)):
                 string = (")" + raw.group(1) + '"', False, True)
                 i = raw.end() - 1
+            elif ch == "<" and language == "php" and (doc := _PHP_HEREDOC.match(line, i)):
+                heredoc = doc.group(2)
+                code.append('""')
+                i = doc.end()
+                continue
+            elif ch == "?" and language == "php" and line.startswith("?>", i):
+                html = True
+                i += 2
+                continue
             elif ch == "/" and js:
                 tail = "".join(code[-16:]).rstrip()
                 if not tail or tail[-1] in "(,=:[!&|?{};+-*%<>~^" or _REGEX_KEYWORD.search(tail):
