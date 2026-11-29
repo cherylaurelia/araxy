@@ -125,7 +125,7 @@ def _evidence(evidence: list[Evidence]) -> list[str]:
         items = sorted(items, key=lambda e: e.line if isinstance(e.line, int) else 0)
         width = max(len(str(e.line)) for e in items)
         body = "\n".join(f"{str(e.line):>{width}}| {_one_line(e.quote)}" for e in items)
-        blocks.append(_plain(path) or "(unknown file)")
+        blocks.append(_block_start(_plain(path)) or "(unknown file)")
         blocks.append(_fence(body))
     return blocks
 
@@ -226,9 +226,13 @@ def _prose(text: Any) -> str:
 
 def _inline(text: Any) -> str:
     """Untrusted text as one line that keeps code spans but cannot start a block or emit HTML."""
-    out = _escape_spans(_defuse(_flatten(text)))
-    out = _LEADING_MARK.sub(lambda m: "\\" + m.group(0), out)
-    return _LEADING_ORDERED.sub(lambda m: f"{m.group(1)}\\{m.group(2)}", out)
+    return _block_start(_escape_spans(_defuse(_flatten(text))))
+
+
+def _block_start(line: str) -> str:
+    """The line with a leading list marker or setext underline escaped, so it cannot open a block."""
+    line = _LEADING_MARK.sub(lambda m: "\\" + m.group(0), line)
+    return _LEADING_ORDERED.sub(lambda m: f"{m.group(1)}\\{m.group(2)}", line)
 
 
 def _escape_spans(text: str) -> str:
