@@ -23,6 +23,7 @@ from .gitrun import run_git
 from .graph import GraphSwarm, to_mermaid
 from .llm import ChatModel, LLMError
 from .llm_cache import CachedModel
+from .llm_claude_code import ClaudeCodeModel
 from .llm_openai import OpenAICompatModel
 from .report_md import render_markdown
 from .repo import detect_language, iter_source_files
@@ -478,8 +479,15 @@ def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
         merged["ARAXY_MODEL"] = args.model
     if args.base_url is not None:
         merged["ARAXY_BASE_URL"] = args.base_url
+    return _from_env(merged)
+
+
+def _from_env(env: Mapping[str, str]) -> ChatModel:
+    """A ClaudeCodeModel when ARAXY_BASE_URL is `claude-code:`, else an OpenAICompatModel."""
     try:
-        return OpenAICompatModel.from_env(merged)
+        if env.get("ARAXY_BASE_URL", "").strip().rstrip(":/") == "claude-code":
+            return ClaudeCodeModel.from_env(env)
+        return OpenAICompatModel.from_env(env)
     except LLMError as exc:
         raise _UsageError(f"araxy: {exc}") from None
 
@@ -487,14 +495,14 @@ def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
 def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel | None:
     """The judging step's own model (--judge-model, else ARAXY_JUDGE_MODEL), or None.
 
-    ARAXY_JUDGE_EXTRA_BODY, ARAXY_JUDGE_OUTPUT_HEADROOM, ARAXY_JUDGE_BASE_URL and
-    ARAXY_JUDGE_API_KEY, when set, replace their ARAXY_* counterparts for the judge only, so the
-    judge can think while the other steps answer directly, or run on another server. Any of them
-    alone is enough to get a judge.
+    ARAXY_JUDGE_EXTRA_BODY, ARAXY_JUDGE_OUTPUT_HEADROOM, ARAXY_JUDGE_BASE_URL,
+    ARAXY_JUDGE_API_KEY and ARAXY_JUDGE_CLAUDE_EFFORT, when set, replace their ARAXY_* counterparts
+    for the judge only, so the judge can think while the other steps answer directly, or run on
+    another server. Any of them alone is enough to get a judge.
     """
     name = args.judge_model if args.judge_model is not None else env.get("ARAXY_JUDGE_MODEL", "")
     own = [key for key in ("ARAXY_JUDGE_EXTRA_BODY", "ARAXY_JUDGE_OUTPUT_HEADROOM", "ARAXY_JUDGE_BASE_URL",
-                           "ARAXY_JUDGE_API_KEY") if key in env]
+                           "ARAXY_JUDGE_API_KEY", "ARAXY_JUDGE_CLAUDE_EFFORT") if key in env]
     if not name.strip() and not own:
         return None
     merged = dict(env)
@@ -506,10 +514,7 @@ def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel |
         merged["ARAXY_BASE_URL"] = args.base_url
     for key in own:
         merged[key.replace("_JUDGE", "")] = env[key]
-    try:
-        return OpenAICompatModel.from_env(merged)
-    except LLMError as exc:
-        raise _UsageError(f"araxy: {exc}") from None
+    return _from_env(merged)
 
 
 def _cached(
@@ -532,7 +537,7 @@ def _cached(
         raise _UsageError(f"--cache {directory}: not a writable directory")
 
     def wrap(inner: ChatModel) -> CachedModel:
-        settings = inner.settings if isinstance(inner, OpenAICompatModel) else {"model": inner.name}
+        settings = inner.settings if isinstance(inner, (OpenAICompatModel, ClaudeCodeModel)) else {"model": inner.name}
         return CachedModel(inner, directory, json.dumps(settings, sort_keys=True))
 
     cached_model = wrap(model)

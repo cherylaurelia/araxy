@@ -15,6 +15,7 @@ from araxy.llm import ChatModel, ScriptedModel
 from araxy.llm_cache import CachedModel
 from araxy.llm_openai import OpenAICompatModel
 from araxy.types import Evidence, Finding, ScanResult, Unit
+from conftest import FakeClaude
 
 SECRET = "sk-test-SECRET-0123456789"
 
@@ -87,7 +88,8 @@ def swarm(monkeypatch: pytest.MonkeyPatch) -> type[FakeSwarm]:
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    for name in ("ARAXY_API_KEY", "ARAXY_MODEL", "ARAXY_BASE_URL", "ARAXY_CACHE_DIR"):
+    for name in ("ARAXY_API_KEY", "ARAXY_MODEL", "ARAXY_BASE_URL", "ARAXY_CACHE_DIR", "ARAXY_JUDGE_MODEL",
+                 "ARAXY_CLAUDE_EFFORT", "ARAXY_JUDGE_CLAUDE_EFFORT"):
         monkeypatch.delenv(name, raising=False)
     home = tmp_path / "home"
     home.mkdir()
@@ -974,6 +976,33 @@ def test_the_main_model_and_the_judge_are_cached_under_their_own_settings(
     main, judge = instance.model, instance.kwargs["models"]["skeptic"]
     assert isinstance(main, CachedModel) and isinstance(judge, CachedModel)
     assert (main.name, judge.name) == ("main-model", "judge-model")
+
+
+def test_a_claude_code_base_url_runs_both_models_through_the_claude_command(
+    swarm: type[FakeSwarm], project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_claude: FakeClaude
+) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "claude-code:")
+    monkeypatch.setenv("ARAXY_MODEL", "claude-mythos-5-2")
+    monkeypatch.setenv("ARAXY_JUDGE_MODEL", "claude-fable-5-2")
+    monkeypatch.setenv("ARAXY_CLAUDE_EFFORT", "low")
+    monkeypatch.setenv("ARAXY_JUDGE_CLAUDE_EFFORT", "high")
+    monkeypatch.setenv("ARAXY_CACHE_DIR", str(tmp_path / "cache"))
+    assert cli.main(["scan", str(project), "-q"]) == 0
+    (instance,) = swarm.instances
+    main, judge = instance.model, instance.kwargs["models"]["skeptic"]
+    assert isinstance(main, CachedModel) and isinstance(judge, CachedModel)
+    assert main.complete("s", "u").text == "hello" and judge.complete("s", "u").text == "hello"
+    assert main.complete("s", "u").text == "hello" and len(fake_claude.calls) == 2
+    flags = [(c["argv"][c["argv"].index("--model") + 1], c["argv"][c["argv"].index("--effort") + 1]) for c in fake_claude.calls]
+    assert flags == [("claude-mythos-5-2", "low"), ("claude-fable-5-2", "high")]
+
+
+def test_a_claude_code_base_url_without_a_model_is_a_usage_error(
+    swarm: type[FakeSwarm], project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "claude-code:")
+    assert cli.main(["scan", str(project), "-q"]) == 2
+    assert "ARAXY_MODEL" in capsys.readouterr().err and swarm.instances == []
 
 
 def test_graph_file_needs_the_graph_engine(swarm: type[FakeSwarm], project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

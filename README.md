@@ -219,6 +219,9 @@ export ARAXY_MODEL=qwen2.5-coder:7b
 unset ARAXY_API_KEY
 ```
 
+`ARAXY_BASE_URL=claude-code:` instead runs every call through the local `claude` command in print mode, so a Claude Code login works with no API key; `ARAXY_MODEL` and `ARAXY_JUDGE_MODEL` name the models.
+`ARAXY_CLAUDE_EFFORT` (and `ARAXY_JUDGE_CLAUDE_EFFORT` for the judge) sets `--effort` to low, medium, high, xhigh or max; the output limit is not passed, since the command has no flag for it.
+
 The code under review is sent to whichever endpoint `ARAXY_BASE_URL` names. Use a local server
 if the code must not leave your machine.
 
