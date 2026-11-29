@@ -286,6 +286,10 @@ def _read_limited(stream: Any) -> bytes:
     data = stream.read(_MAX_RESPONSE_BYTES + 1)
     if len(data) > _MAX_RESPONSE_BYTES:
         raise ValueError("response body too large")
+    # read(n) hands back what arrived when the connection drops early, without complaint.
+    declared = stream.headers.get("Content-Length", "")
+    if declared.isdigit() and not stream.headers.get("Transfer-Encoding") and len(data) < int(declared):
+        raise http.client.IncompleteRead(data, int(declared) - len(data))
     return data
 
 
