@@ -79,7 +79,7 @@ def test_spotter_keeps_suspects_inside_the_unit_and_plain_needs() -> None:
 
 
 def check(reply: dict[str, Any]) -> Any:
-    suspect = Suspect(unit_id="shop.py:1-9", line=3, kind="logic", claim="The discount check is inverted.", reason="r")
+    suspect = Suspect(unit_id="shop.py:1-9", file="shop.py", line=3, kind="logic", claim="The discount check is inverted.", reason="r")
     return CheckerAgent(ScriptedModel([json.dumps(reply)])).run(unit(), suspect, ADDED["shop.py"], REMOVED["shop.py"])
 
 
@@ -355,3 +355,58 @@ def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers
     checked = [u for u in seen if "<suspect>" in u and "shop.py" in u]
     assert checked and 'lines="1-61"' in checked[0]
     assert any(f.file == "shop.py" and f.line == 1 for f in result.findings)
+
+
+def _cross_file_review(defect: dict[str, Any], strong: bool = True) -> tuple[Any, list[str]]:
+    from araxy.review import StrongSpotterAgent
+
+    shop = "def total(items, discount):\n    return sum(items) * discount\n"
+    cart = "from shop import total\n\n\ndef checkout(items):\n    return total(items)\n"
+    files = {"shop.py": shop, "cart.py": cart}
+    checked: list[str] = []
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(StrongSpotterAgent.SYSTEM) or system.startswith(SpotterAgent.SYSTEM):
+            return json.dumps({"defects": [defect], "needs": []})
+        if system.startswith(CheckerAgent.SYSTEM):
+            checked.append(user)
+            line = int(user.split("line: ")[1].split("\n")[0])
+            quote = {("cart.py", 5): "return total(items)", ("shop.py", 1): "def total(items, discount):",
+                     ("shop.py", 2): "return sum(items) * discount"}
+            path = "cart.py" if '<code file="cart.py"' in user else "shop.py"
+            return json.dumps({"evidence": [{"line": line, "quote": quote.get((path, line), "x")}], "reasoning": "r",
+                               "status": "confirmed", "confidence": 0.9, "title": "Missing argument",
+                               "comment": "checkout calls total without discount.", "severity": "high", "fix": "Pass it."})
+        raise AssertionError("unknown agent")
+
+    (u,) = chunk_file(SourceFile("shop.py", "python", shop))
+    swarm = ReviewSwarm(ScriptedModel(reply), files=files, added={"shop.py": [(1, 1)], "cart.py": [(5, 5)]}, strong=strong)
+    return swarm.scan([u]), checked
+
+
+def test_strong_suspect_in_another_shown_file_is_checked_and_reported_there() -> None:
+    result, checked = _cross_file_review({"line": 5, "file": "cart.py", "kind": "api", "claim": "checkout passes no discount."})
+    assert len(checked) == 1 and '<code file="cart.py" lines="1-5"' in checked[0] and "+5|     return total(items)" in checked[0]
+    (finding,) = result.findings
+    assert (finding.file, finding.line) == ("cart.py", 5) and finding.evidence[0].file == "cart.py"
+
+
+@pytest.mark.parametrize("path", ["nowhere.py", "../etc/passwd", "shop.py", None])
+def test_strong_suspect_naming_an_unshown_file_stays_in_the_reviewed_file(path: Any) -> None:
+    result, checked = _cross_file_review({"line": 2, "file": path, "kind": "logic", "claim": "discount may be None."})
+    assert len(checked) == 1 and '<code file="shop.py"' in checked[0]
+    assert [(f.file, f.line) for f in result.findings] == [("shop.py", 2)]
+    result, checked = _cross_file_review({"line": 5, "file": path, "kind": "logic", "claim": "Outside shop.py."})
+    assert checked == [] and result.findings == []
+
+
+def test_a_line_outside_the_named_shown_file_is_dropped() -> None:
+    result, checked = _cross_file_review({"line": 9, "file": "cart.py", "kind": "api", "claim": "Past the end of cart.py."})
+    assert checked == [] and result.findings == []
+
+
+def test_without_strong_the_file_field_is_ignored() -> None:
+    result, checked = _cross_file_review({"line": 2, "file": "cart.py", "kind": "logic", "claim": "discount may be None."},
+                                         strong=False)
+    assert len(checked) == 1 and '<code file="shop.py"' in checked[0]
+    assert [(f.file, f.line) for f in result.findings] == [("shop.py", 2)]

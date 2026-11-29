@@ -29,6 +29,7 @@ from .budget import Budget, BudgetExceeded
 from .diff import ChangedLines, mark_introduced
 from .evidence import verify_all
 from .llm import ChatModel, LLMError
+from .repo import detect_language
 from .symbols import SymbolIndex
 from .types import _BREAKS, SEVERITIES, Evidence, Finding, ScanResult, Snippet, Unit, split_lines
 
@@ -103,6 +104,7 @@ class Suspect:
     """Spotter output: something the change may have broken."""
 
     unit_id: str
+    file: str
     line: int
     kind: str
     claim: str
@@ -204,6 +206,30 @@ class _ReviewAgent(StepAgent):
         )
 
 
+def _spotter_schema(**extra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": ["defects"],
+        "properties": {
+            "defects": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["line", "claim"],
+                    "properties": {
+                        "line": {"type": "integer"},
+                        **extra,
+                        "kind": {"type": ["string", "null"]},
+                        "claim": {"type": "string"},
+                        "reason": {"type": ["string", "null"]},
+                    },
+                },
+            },
+            "needs": {"type": ["array", "null"], "items": {"type": "string"}},
+        },
+    }
+
+
 class SpotterAgent(_ReviewAgent):
     """Lists what one changed unit may have broken. It proposes; the checker decides.
 
@@ -255,34 +281,17 @@ If you would need the body of a function or class that is not shown to be sure, 
 Reply with exactly this JSON shape:
 {"defects": [{"line": 0, "kind": "logic", "claim": "...", "reason": "..."}], "needs": ["..."]}"""
 
-    SCHEMA: ClassVar[dict[str, Any]] = {
-        "type": "object",
-        "required": ["defects"],
-        "properties": {
-            "defects": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": ["line", "claim"],
-                    "properties": {
-                        "line": {"type": "integer"},
-                        "kind": {"type": ["string", "null"]},
-                        "claim": {"type": "string"},
-                        "reason": {"type": ["string", "null"]},
-                    },
-                },
-            },
-            "needs": {"type": ["array", "null"], "items": {"type": "string"}},
-        },
-    }
+    SCHEMA: ClassVar[dict[str, Any]] = _spotter_schema()
 
     def run(
         self, unit: Unit, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = (), about: str = "",
-        focus: str = "", overview: str = "",
+        focus: str = "", overview: str = "", others: Mapping[str, Unit] | None = None,
     ) -> tuple[list[Suspect], list[str]]:
-        """Ask once. Keep suspects whose line is inside the unit, de-duplicated by (line, claim);
-        at most MAX_SUSPECTS. Needs are plain identifiers, at most MAX_NEEDS. `focus`, when given,
-        narrows this pass to one family of defects (see LENSES)."""
+        """Ask once. Keep suspects whose line is inside their unit, de-duplicated by (file, line, claim);
+        at most MAX_SUSPECTS. A suspect's unit is `unit`, or the one in `others` (the other files the
+        spotter was shown, whole) named by its "file"; any other "file" is ignored. Needs are plain
+        identifiers, at most MAX_NEEDS. `focus`, when given, narrows this pass to one family of
+        defects (see LENSES)."""
         parts = ["Find the defects this pull request introduces in the code below. Reply with the JSON object only."]
         if focus.strip():
             parts.append("Other reviewers cover everything else. In this pass look ONLY for these defects, and "
@@ -297,19 +306,21 @@ Reply with exactly this JSON shape:
             parts.append(overview)
         reply = self.ask("\n\n".join(parts))
         suspects: list[Suspect] = []
-        seen: set[tuple[int, str]] = set()
+        seen: set[tuple[str, int, str]] = set()
         for item in reply["defects"]:
             line, claim = item["line"], _text(item["claim"])
-            if not claim or not unit.start_line <= line <= unit.end_line:
+            path = item.get("file")
+            target = (others or {}).get(path, unit) if isinstance(path, str) else unit
+            if not claim or not target.start_line <= line <= target.end_line:
                 continue
-            key = (line, claim.lower())
+            key = (target.file, line, claim.lower())
             if key in seen:
                 continue
             seen.add(key)
             kind = _text(item.get("kind"), 20).lower()
             suspects.append(
-                Suspect(unit_id=unit.id, line=line, kind=kind if kind in KINDS else "logic", claim=claim,
-                        reason=_text(item.get("reason")))
+                Suspect(unit_id=target.id, file=target.file, line=line, kind=kind if kind in KINDS else "logic",
+                        claim=claim, reason=_text(item.get("reason")))
             )
             if len(suspects) == self.MAX_DEFECTS:
                 break
@@ -366,7 +377,10 @@ Report defects the change introduces or exposes, including on unchanged lines th
 Do not report style, naming taste, formatting, missing comments, or vague advice.
 
 For each defect give:
-- line: the line number in <code> where it shows, a + line when possible.
+- line: the line number where it shows, a + line when possible. It is a line of <code>, unless file \
+names another file.
+- file: only when the defect shows in another file inside <context> or <other-changes>: that file's \
+path, exactly as its file attribute gives it, and line is that file's line. Otherwise null.
 - kind: one of logic, crash, api, concurrency, data, security, performance, text.
 - claim: one sentence saying what goes wrong and when, naming the variable, function or key.
 - reason: one or two sentences pointing at the code that shows it, including code in <context> or \
@@ -376,7 +390,9 @@ At most 10, most serious first. An empty list is the right answer for a change w
 If you need the body of a function or class that is not shown, put its name in "needs" (at most 3).
 
 Reply with exactly this JSON shape:
-{"defects": [{"line": 0, "kind": "logic", "claim": "...", "reason": "..."}], "needs": ["..."]}"""
+{"defects": [{"line": 0, "file": null, "kind": "logic", "claim": "...", "reason": "..."}], "needs": ["..."]}"""
+
+    SCHEMA: ClassVar[dict[str, Any]] = _spotter_schema(file={"type": ["string", "null"]})
 
 
 class CheckerAgent(_ReviewAgent):
@@ -706,9 +722,11 @@ class ReviewSwarm:
                 out.append(unit)
         return out
 
-    def _overview(self, unit: Unit) -> str:
-        """For --strong: what the change did in its other files, so cross-file breaks are visible."""
+    def _overview(self, unit: Unit) -> tuple[str, list[str]]:
+        """For --strong: what the change did in its other files, so cross-file breaks are visible,
+        and the paths of the files it shows."""
         parts: list[str] = []
+        paths: list[str] = []
         used = 0
         for path in sorted({*self.added, *self.removed}):
             if path == unit.file or path not in self.files:
@@ -722,8 +740,14 @@ class ReviewSwarm:
             if used + len(rows) > _OVERVIEW_TOTAL:
                 break
             used += len(rows)
+            paths.append(path)
             parts.append(f'<other-changes file="{_attr(path)}">\n' + "\n".join(rows) + "\n</other-changes>")
-        return "\n".join(parts)
+        return "\n".join(parts), paths
+
+    def _whole_file(self, path: str) -> Unit:
+        lines = split_lines(self.files[path])
+        return Unit(file=path, language=detect_language(path) or "", start_line=1, end_line=max(1, len(lines)),
+                    text=self.files[path])
 
     def _caller_context(self, unit: Unit, added: Ranges) -> list[Snippet]:
         """For --strong: places elsewhere that call the functions this change edited, a few lines
@@ -799,23 +823,26 @@ class ReviewSwarm:
                 raise BudgetExceeded("budget spent before this unit started")
             suspects: list[Suspect] = []
             needs: list[str] = []
-            seen: set[tuple[int, str]] = set()
+            seen: set[tuple[str, int, str]] = set()
             called = self._called_context(unit, added) if self.spotter_context else []
             overview = ""
+            others: dict[str, Unit] = {}
             if self.strong:
                 called += self._caller_context(unit, added)
-                overview = self._overview(unit)
+                overview, shown = self._overview(unit)
+                others = {path: self._whole_file(path) for path in [*(c.file for c in called), *shown]
+                          if path != unit.file and path in self.files}
             for number, focus in enumerate(self.focuses):
                 try:
                     found, wanted = self.spotter.run(unit, added, removed, called, about=self.about, focus=focus,
-                                                     overview=overview)
+                                                     overview=overview, others=others)
                 except LLMError as exc:
                     if number == 0:
                         raise
                     self._failed(unit, outcome, f"focused spotter pass {number}: {exc}")
                     continue
                 for suspect in found:
-                    key = (suspect.line, suspect.claim.lower())
+                    key = (suspect.file, suspect.line, suspect.claim.lower())
                     if key not in seen:
                         seen.add(key)
                         suspects.append(suspect)
@@ -827,8 +854,11 @@ class ReviewSwarm:
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
             def check(s: Suspect) -> _Outcome:
-                view, far = self._window(unit, s.line, added) if self.strong else (unit, [])
-                return self._check(unit, s, added, removed, context, view, far)
+                target = others.get(s.file, unit)
+                marks = self.added.get(target.file, ())
+                gone = removed if target is unit else self.removed.get(target.file, ())
+                view, far = self._window(target, s.line, marks) if self.strong else (target, [])
+                return self._check(target, s, marks, gone, context, view, far)
 
             for part in checks.map(check, suspects):
                 outcome.findings.extend(part.findings)
