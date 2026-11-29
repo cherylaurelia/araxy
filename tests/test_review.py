@@ -237,19 +237,19 @@ def test_an_untruncated_bad_reply_keeps_the_same_room() -> None:
 def test_only_the_strongest_findings_are_kept_when_a_limit_is_set() -> None:
     def reply(system: str, user: str) -> str:
         if system.startswith(SpotterAgent.SYSTEM):
-            return json.dumps({"defects": [{"line": n, "kind": "logic", "claim": f"problem {n}", "reason": "r"} for n in (2, 3, 4)], "needs": []})
+            return json.dumps({"defects": [{"line": n, "kind": "logic", "claim": f"problem {n}", "reason": "r"} for n in (3, 4, 9)], "needs": []})
         n = int(user.split("line: ")[1].split("\n")[0])
         quote = CODE.splitlines()[n - 1].strip()
         return json.dumps({"evidence": [{"line": n, "quote": quote}], "reasoning": "r", "status": "confirmed",
-                           "confidence": {2: 0.7, 3: 0.95, 4: 0.8}[n], "title": f"t{n}", "comment": "c",
-                           "severity": {2: "high", 3: "medium", 4: "high"}[n], "fix": "f"})
+                           "confidence": {9: 0.7, 3: 0.95, 4: 0.8}[n], "title": f"t{n}", "comment": "c",
+                           "severity": {9: "high", 3: "medium", 4: "high"}[n], "fix": "f"})
 
     def run(limit: int | None) -> Any:
         return ReviewSwarm(ScriptedModel(reply), files={"shop.py": CODE}, added=ADDED, max_findings=limit).scan([unit()])
 
-    assert [f.line for f in run(None).findings] == [4, 2, 3]
+    assert [f.line for f in run(None).findings] == [4, 9, 3]
     limited = run(2)
-    assert [f.line for f in limited.findings] == [4, 2] and limited.stats["dropped_by_limit"] == 1
+    assert [f.line for f in limited.findings] == [4, 9] and limited.stats["dropped_by_limit"] == 1
     with pytest.raises(ValueError):
         ReviewSwarm(ScriptedModel(reply), files={}, added={}, max_findings=0)
 
@@ -272,32 +272,31 @@ OTHER = '''def ratio(a, b):
 '''
 
 
-def test_a_review_finding_counts_a_change_elsewhere_in_its_unit() -> None:
-    from araxy.diff import mark_introduced
+def test_a_suspect_on_a_line_the_change_did_not_touch_is_never_checked() -> None:
+    checked: list[str] = []
 
-    changed = {"shop.py": [(8, 8)]}
-    swarm = ReviewSwarm(ScriptedModel(confirm_at({"shop.py": (9, "high")})), files={"shop.py": CODE}, added=changed)
-    (found,) = swarm.scan([unit()]).findings
-    mark_introduced([found], changed)
-    assert found.line == 9 and found.introduced_by_change is True
+    def reply(system: str, user: str) -> str:
+        if system.startswith(CheckerAgent.SYSTEM):
+            checked.append(user)
+        return confirm_at({"shop.py": (9, "high")})(system, user)
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    swarm = ReviewSwarm(ScriptedModel(reply), files={"shop.py": CODE}, added={"shop.py": [(8, 8)]},
+                        on_event=lambda kind, data: events.append((kind, data)))
+    result = swarm.scan([unit()])
+    assert result.findings == [] and checked == []
+    assert result.stats["suspects"] == 1 and result.stats["off_change"] == 1 and result.stats["llm_calls"] == 1
+    assert [(data["suspect"].line, data["reason"]) for kind, data in events if kind == "skipped"] == [
+        (9, "line not added or edited by the change")]
 
 
-def test_the_comment_limit_never_hides_a_finding_the_change_introduced() -> None:
-    from araxy.diff import mark_introduced
-
-    changed = {"shop.py": [(9, 9)]}
+def test_only_findings_on_added_or_edited_lines_are_reported() -> None:
     (other,) = chunk_file(SourceFile("calc.py", "python", OTHER))
     model = ScriptedModel(confirm_at({"shop.py": (9, "medium"), "calc.py": (2, "critical")}))
-    result = ReviewSwarm(model, files={"shop.py": CODE, "calc.py": OTHER}, added=changed, max_findings=1).scan([unit(), other])
-    (kept,) = result.findings
-    assert kept.file == "shop.py" and kept.introduced_by_change is None and result.stats["dropped_by_limit"] == 1
-    mark_introduced([kept], changed)
-    assert kept.introduced_by_change is True
-
-
-def test_a_deletion_counts_as_a_change_when_ranking_for_the_limit() -> None:
-    swarm = ReviewSwarm(ScriptedModel([]), files={}, added={"a.py": [(3, 3)]}, removed={"a.py": [(3, "x"), (8, "y")]})
-    assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}
+    result = ReviewSwarm(model, files={"shop.py": CODE, "calc.py": OTHER}, added={"shop.py": [(9, 9)]},
+                         removed={"calc.py": [(2, "    return a // b")]}).scan([unit(), other])
+    assert [(f.file, f.line) for f in result.findings] == [("shop.py", 9)]
+    assert result.stats["off_change"] == 1 and result.stats["confirmed"] == 1 and result.stats["llm_calls"] == 3
 
 
 def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None:

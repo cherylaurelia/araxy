@@ -117,29 +117,31 @@ def test_P2_removed_lines_of_a_crlf_file_carry_no_cr_marker(tmp_path: Path, caps
     assert "[CR]" not in prompt, "a Windows line ending is shown as a stray [CR] on every deleted line"
 
 
-def test_P3_strong_defect_on_an_unchanged_line_the_change_breaks_counts_as_introduced(
+def test_P3_strong_suspect_on_an_unchanged_line_is_never_checked_and_is_traced(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """review.py ReviewSwarm: 'A finding's flow span is its whole unit'; the --strong spotter reports defects 'on unchanged lines that the change breaks'."""
+    """review.py ReviewSwarm: 'A suspect on a line the change did not add or edit is never checked'."""
     filler = "".join(f"def helper{i}(x):\n    return x + {i}\n\n\n" for i in range(60))
     before = "def total(items):\n    return sum(items)\n\n\n" + filler + "def report(items):\n    return total(items, 0)\n"
     after = before.replace("def total(items):", "def total(items, start, step):").replace("return sum(items)", "return sum(items) + start")
     call_line = after.split("\n").index("    return total(items, 0)") + 1
-    assert call_line > 200, "the broken caller must be far from the change"
     reviewers = _Reviewers(
-        spots=[{"line": call_line, "kind": "api", "claim": "report() calls total() with two arguments", "reason": "total now needs three"}],
+        spots=[{"line": call_line, "kind": "api", "claim": "report() calls total() with two arguments", "reason": "total now needs three"},
+               {"line": 2, "kind": "logic", "claim": "start is added but step is ignored", "reason": "step unused"}],
         check=lambda user: {
-            "evidence": [{"line": call_line, "quote": "return total(items, 0)"}], "reasoning": "total takes three arguments now",
-            "status": "confirmed", "confidence": 0.9, "title": "total() called with too few arguments",
-            "comment": "report() passes two arguments to total(), which now takes three.", "severity": "high", "fix": "pass start and step",
+            "evidence": [{"line": 2, "quote": "return sum(items) + start"}], "reasoning": "step is never used",
+            "status": "confirmed", "confidence": 0.9, "title": "step ignored",
+            "comment": "total() takes step but never uses it.", "severity": "medium", "fix": "use step",
         },
     )
     root = _repo(tmp_path / "repo", {"m.py": before}, {"m.py": after})
-    report = _review(root, reviewers, capsys, "--strong")
-    (finding,) = report["findings"]
-    assert finding["line"] == call_line
-    assert finding["introduced_by_change"] is True, "the change that broke this line is in the same file, so it introduced the defect"
-    assert any("def total(items, start, step)" in prompt for prompt in reviewers.checker_prompts), "the checker never sees the changed signature"
+    trace = tmp_path / "trace.jsonl"
+    report = _review(root, reviewers, capsys, "--strong", "--trace", str(trace))
+    assert [f["line"] for f in report["findings"]] == [2]
+    assert len(reviewers.checker_prompts) == 1 and "step is ignored" in reviewers.checker_prompts[0]
+    assert report["stats"]["review_suspects"] == 2 and report["stats"]["review_off_change"] == 1
+    skipped = [r for r in map(json.loads, trace.read_text().splitlines()) if r["kind"] == "skipped"]
+    assert [(r["suspect"]["line"], r["reason"]) for r in skipped] == [(call_line, "line not added or edited by the change")]
 
 
 def test_P4_evidence_from_a_context_callee_snippet_is_credited_to_the_callee_file(

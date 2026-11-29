@@ -208,7 +208,7 @@ class _Console:
             self.error(text)
 
 
-_STEP_RECORDS = frozenset({"entries", "flows", "hypothesis", "verdict", "suspects", "check", "facts", "chain"})
+_STEP_RECORDS = frozenset({"entries", "flows", "hypothesis", "verdict", "suspects", "skipped", "check", "facts", "chain"})
 
 
 def _plain(value: Any) -> Any:
@@ -461,7 +461,7 @@ def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool, apart:
     stats["seconds"] = round(stats.get("seconds", 0) + bugs.stats.get("seconds", 0), 3)
     if not both:
         stats["units"], stats["units_total"] = bugs.stats.get("units", 0), bugs.stats.get("units_total", 0)
-    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit"):
+    for name in ("units", "suspects", "off_change", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit"):
         stats[f"review_{name}"] = bugs.stats.get(name, 0)
     return ScanResult(
         findings=_merge_apart(security.findings, bugs.findings) if apart else dedupe([*security.findings, *bugs.findings]),

@@ -20,13 +20,12 @@ import time
 from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from itertools import accumulate
 from typing import Any, ClassVar
 
 from .agents.base import StepAgent, _attr, defang, fence_context
 from .budget import Budget, BudgetExceeded
-from .diff import ChangedLines, mark_introduced
 from .evidence import verify_all
 from .llm import ChatModel, LLMError
 from .symbols import SymbolIndex
@@ -492,7 +491,7 @@ Reply with exactly this JSON shape:
         )
 
 
-_COUNTERS = ("suspects", "confirmed", "refuted", "uncertain", "dropped_evidence")
+_COUNTERS = ("suspects", "off_change", "confirmed", "refuted", "uncertain", "dropped_evidence")
 
 
 @dataclass
@@ -527,8 +526,9 @@ class ReviewSwarm:
       `min_confidence` and at least one quoted line is really in the files.
     - `judge`, when given, is the model for the checker; the spotter uses `model`.
     - One failing step loses that suspect or unit, never the review; BudgetExceeded stops new work.
-    - `max_findings` keeps only that many findings: first those on lines the change touched (so
-      the limit never hides one from a PR gate), then the most severe and most certain.
+    - A suspect on a line the change did not add or edit is never checked: it is counted as
+      `off_change` and recorded as a "skipped" event. A file the change only deleted from has none.
+    - `max_findings` keeps only that many findings, the most severe and most certain.
     - A finding's flow span is the part of its unit the checker was shown (all of it unless
       --strong cut a window): the change that breaks a line is often elsewhere in the unit, a
       deleted check a few lines up. Changed lines outside the window count when they name
@@ -607,10 +607,6 @@ class ReviewSwarm:
             if key not in best or finding.confidence > best[key].confidence:
                 best[key] = finding
         kept = sorted(best.values(), key=lambda f: (SEVERITIES.index(f.severity) if f.severity in SEVERITIES else 99, -f.confidence, f.file, f.line))
-        if self.max_findings is not None and len(kept) > self.max_findings:
-            probe = [replace(f) for f in kept]
-            mark_introduced(probe, self._changed())
-            kept = [f for f, p in zip(kept, probe) if p.introduced_by_change] + [f for f, p in zip(kept, probe) if not p.introduced_by_change]
         if self.max_findings is not None:
             stats["dropped_by_limit"] = max(0, len(kept) - self.max_findings)
             kept = kept[: self.max_findings]
@@ -620,17 +616,6 @@ class ReviewSwarm:
             errors=errors,
             budget_exhausted=any(o.budget_exhausted for o in outcomes),
         )
-
-    def _changed(self) -> ChangedLines:
-        """The lines the change touched, as `araxy pr` marks them: the added lines, and the lines
-        either side of a deletion that got no replacement."""
-        changed: ChangedLines = {}
-        for path in {*self.added, *self.removed}:
-            ranges = list(self.added.get(path, ()))
-            ranges += [(max(1, n - 1), n) for n, _ in self.removed.get(path, ())
-                       if not any(lo <= n <= hi for lo, hi in self.added.get(path, ()))]
-            changed[path] = ranges
-        return changed
 
     def _removed_by_unit(self, units: Sequence[Unit]) -> list[list[tuple[int, str]]]:
         """For each unit, the lines the change deleted in or just before it, and those in a gap no unit
@@ -826,6 +811,12 @@ class ReviewSwarm:
             context += [c for c in called if all((c.file, c.start_line) != (x.file, x.start_line) for x in context)]
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
+            off = [s for s in suspects if not _changed(s.line, added)]
+            for s in off:
+                self._emit("skipped", {"unit_id": unit.id, "suspect": s, "reason": "line not added or edited by the change"})
+            outcome.counts["off_change"] += len(off)
+            suspects = [s for s in suspects if _changed(s.line, added)]
+
             def check(s: Suspect) -> _Outcome:
                 view, far = self._window(unit, s.line, added) if self.strong else (unit, [])
                 return self._check(unit, s, added, removed, context, view, far)
