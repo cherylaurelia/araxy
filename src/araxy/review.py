@@ -684,12 +684,12 @@ class ReviewSwarm:
         """For --strong: what the change did in its other files, so cross-file breaks are visible."""
         parts: list[str] = []
         used = 0
-        for path in sorted(self.added):
+        for path in sorted({*self.added, *self.removed}):
             if path == unit.file or path not in self.files:
                 continue
             lines = split_lines(self.files[path])
             rows = [f"+{n}| {lines[n - 1].translate(_BREAKS)[:_LINE_CHARS]}"
-                    for lo, hi in self.added[path] for n in range(lo, hi + 1) if 1 <= n <= len(lines)][:_OVERVIEW_LINES]
+                    for lo, hi in self.added.get(path, ()) for n in range(lo, hi + 1) if 1 <= n <= len(lines)][:_OVERVIEW_LINES]
             rows += [f"-before {n}| {defang(text.translate(_BREAKS)[:_LINE_CHARS])}" for n, text in self.removed.get(path, ())][:_OVERVIEW_LINES // 2]
             if not rows:
                 continue
