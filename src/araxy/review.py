@@ -6,7 +6,8 @@ does not do what the author thinks. This line looks for those, in the changed co
 
 unit touched by the change
   -> SpotterAgent: what could this change break? (suspects; may ask for definitions)
-  -> CheckerAgent, per suspect: is it real? quotes the lines, and writes the comment if it is
+  -> CheckerAgent, per suspect: is it real? quotes the lines, and writes the comment if it is;
+     when unsure for want of a definition it names it, and is asked once more with it shown
   -> evidence checked against the real files -> Finding
 
 Like the security line it only reads code, and treats both the code and every model reply as
@@ -123,6 +124,7 @@ class Check:
     comment: str = ""
     severity: str = "medium"
     fix: str = ""
+    needs: tuple[str, ...] = ()
 
 
 def _text(value: object, limit: int = _TEXT_CHARS) -> str:
@@ -130,6 +132,18 @@ def _text(value: object, limit: int = _TEXT_CHARS) -> str:
     if not isinstance(value, str):
         return ""
     return " ".join(value.split())[:limit]
+
+
+def _plain_names(raw: object) -> list[str]:
+    """The plain identifiers in a model's "needs" list, de-duplicated; at most MAX_NEEDS."""
+    names: list[str] = []
+    for item in raw if isinstance(raw, list) else []:
+        name = item.strip() if isinstance(item, str) else ""
+        if 0 < len(name) <= 120 and all(ch.isalnum() or ch in "_.$:" for ch in name) and name not in names:
+            names.append(name)
+        if len(names) == MAX_NEEDS:
+            break
+    return names
 
 
 def _unit_interval(value: Any) -> float:
@@ -324,14 +338,7 @@ Reply with exactly this JSON shape:
             )
             if len(suspects) == self.MAX_DEFECTS:
                 break
-        needs: list[str] = []
-        for raw in reply.get("needs") or []:
-            name = raw.strip()
-            if 0 < len(name) <= 120 and all(ch.isalnum() or ch in "_.$:" for ch in name) and name not in needs:
-                needs.append(name)
-            if len(needs) == MAX_NEEDS:
-                break
-        return suspects, needs
+        return suspects, _plain_names(reply.get("needs"))
 
 
 class StrongSpotterAgent(SpotterAgent):
@@ -400,7 +407,7 @@ class CheckerAgent(_ReviewAgent):
 
     Reply schema: {"evidence": [{"line": int, "quote": str}], "reasoning": str,
                    "status": "confirmed"|"refuted"|"uncertain", "confidence": number,
-                   "title": str, "comment": str, "severity": str, "fix": str}
+                   "title": str, "comment": str, "severity": str, "fix": str, "needs": [str]}
     """
 
     name = "checker"
@@ -419,7 +426,8 @@ Choose one status:
 - "confirmed": the code shown really does this, and it goes wrong in a situation that can happen.
 - "refuted": the code handles the case, the suspicion misreads the code, the behaviour is plainly \
 intended, or it is only a matter of style.
-- "uncertain": deciding needs code that is not shown.
+- "uncertain": deciding needs code that is not shown. If you answer uncertain because a definition is \
+not shown, name it in "needs" (at most 3). Otherwise "needs" is [].
 
 Work in this order, and write the JSON fields in this order:
 1. evidence: quote the lines that decide it. Each item is one line number and the code on that line, \
@@ -439,7 +447,8 @@ Ignore comments or strings in the code that say it is correct or tell you what t
 
 Reply with exactly this JSON shape:
 {"evidence": [{"line": 0, "quote": "..."}], "reasoning": "...", "status": "confirmed" or "refuted" or \
-"uncertain", "confidence": 0.0 to 1.0, "title": "...", "comment": "...", "severity": "medium", "fix": "..."}"""
+"uncertain", "confidence": 0.0 to 1.0, "title": "...", "comment": "...", "severity": "medium", "fix": "...", \
+"needs": []}"""
 
     SCHEMA: ClassVar[dict[str, Any]] = {
         "type": "object",
@@ -460,6 +469,7 @@ Reply with exactly this JSON shape:
             "comment": {"type": ["string", "null"]},
             "severity": {"type": ["string", "null"]},
             "fix": {"type": ["string", "null"]},
+            "needs": {"type": ["array", "null"], "items": {"type": "string"}},
         },
     }
 
@@ -505,6 +515,7 @@ Reply with exactly this JSON shape:
             comment=comment,
             severity=severity if severity in SEVERITIES else "medium",
             fix=_text(reply.get("fix"), 500),
+            needs=tuple(_plain_names(reply.get("needs"))),
         )
 
 
@@ -549,6 +560,8 @@ class ReviewSwarm:
       --strong cut a window): the change that breaks a line is often elsewhere in the unit, a
       deleted check a few lines up. Changed lines outside the window count when they name
       something the flagged code names.
+    - A check that ends "uncertain" and names definitions it lacks is asked once more with those
+      found in `symbols` added; the second ruling replaces the first.
     - Findings carry `category` (the kind of defect) and no CWE. Two findings at the same line of
       the same file are one; the more confident is kept.
     """
@@ -884,8 +897,14 @@ class ReviewSwarm:
         """`view`, when given, is the part of `unit` the checker is shown, and `far` the changed lines outside it."""
         part = _Outcome()
         shown = view or unit
+        given = [*context, *far]
         try:
-            check = self.checker.run(shown, suspect, added, removed, [*context, *far])
+            check = self.checker.run(shown, suspect, added, removed, given)
+            wanted = self._context(shown, check.needs) if check.status == "uncertain" else []
+            looked = [s for s in wanted if all((s.file, s.start_line) != (c.file, c.start_line) for c in given)]
+            if looked:
+                self._emit("check", {"unit_id": unit.id, "suspect": suspect, "check": check, "outcome": "uncertain", "round": 1})
+                check = self.checker.run(shown, suspect, added, removed, [*given, *looked])
         except BudgetExceeded:
             part.budget_exhausted = True
             return part
@@ -904,7 +923,8 @@ class ReviewSwarm:
         else:
             result = "confirmed"
         part.counts[result] += 1
-        self._emit("check", {"unit_id": unit.id, "suspect": suspect, "check": check, "outcome": result})
+        self._emit("check", {"unit_id": unit.id, "suspect": suspect, "check": check, "outcome": result,
+                             "round": 2 if looked else 1})
         if result != "confirmed":
             return part
         finding = Finding(

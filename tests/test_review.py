@@ -325,6 +325,58 @@ def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None
     assert "<context" not in seen[0]
 
 
+PROFILE = "class Profile:\n    def __init__(self):\n        self.name = 'anonymous'\n"
+
+
+def needs_round(first: dict[str, Any], second: dict[str, Any] | None = None, strong: bool = False) -> tuple[Any, list[str], list[dict[str, Any]]]:
+    from araxy.symbols import SymbolIndex
+
+    checks: list[str] = []
+    events: list[dict[str, Any]] = []
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(SpotterAgent.SYSTEM) or "Find the defects" in user:
+            return json.dumps({"defects": [{"line": 9, "kind": "crash", "claim": "profile may be None.", "reason": "r"}], "needs": []})
+        checks.append(user)
+        return json.dumps(first if len(checks) == 1 else second)
+
+    files = {"shop.py": CODE, "users.py": PROFILE}
+    symbols = SymbolIndex([SourceFile("users.py", "python", PROFILE), SourceFile("shop.py", "python", CODE)])
+    swarm = ReviewSwarm(ScriptedModel(reply), files=files, added=ADDED, removed=REMOVED, symbols=symbols, strong=strong,
+                        on_event=lambda kind, data: events.append(data) if kind == "check" else None)
+    return swarm.scan([unit()]), checks, events
+
+
+UNSURE = {"evidence": [], "reasoning": "Depends on Profile.", "status": "uncertain", "confidence": 0.5}
+REAL = {"evidence": [{"line": 9, "quote": "return user.profile.name.split()[0]"}], "reasoning": "r", "status": "confirmed",
+        "confidence": 0.9, "title": "Empty name crashes", "comment": "An empty name has no first word.", "severity": "high", "fix": "Guard it."}
+
+
+@pytest.mark.parametrize("strong", [False, True])
+def test_an_uncertain_check_is_asked_once_more_with_the_definition_it_names(strong: bool) -> None:
+    result, checks, events = needs_round({**UNSURE, "needs": ["Profile", "Missing"]}, REAL, strong=strong)
+    assert len(checks) == 2 and "class Profile:" not in checks[0] and "class Profile:" in checks[1]
+    assert [f.line for f in result.findings] == [9] and result.stats["confirmed"] == 1 and result.stats["uncertain"] == 0
+    assert [(e["round"], e["outcome"]) for e in events] == [(1, "uncertain"), (2, "confirmed")]
+
+
+def test_the_second_ruling_replaces_the_first_and_there_is_no_third() -> None:
+    result, checks, _ = needs_round({**UNSURE, "needs": ["Profile"]}, {**UNSURE, "needs": ["Profile", "Other"]})
+    assert len(checks) == 2 and result.findings == [] and result.stats["uncertain"] == 1
+
+
+@pytest.mark.parametrize("first", [
+    UNSURE,
+    {**UNSURE, "needs": []},
+    {**UNSURE, "needs": ["Nowhere", "rm -rf /"]},
+    {**REAL, "needs": ["Profile"]},
+    {**UNSURE, "status": "refuted", "needs": ["Profile"]},
+])
+def test_no_second_call_without_an_uncertain_ruling_and_a_definition_found(first: dict[str, Any]) -> None:
+    _, checks, events = needs_round(first)
+    assert len(checks) == 1 and [e["round"] for e in events] == [1]
+
+
 def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers() -> None:
     from araxy.review import StrongSpotterAgent
 
