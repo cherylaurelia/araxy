@@ -167,6 +167,21 @@ def fence_change(unit: Unit, added: Ranges, removed: Removed) -> str:
     return "\n\n".join(parts)
 
 
+def _names(text: str) -> set[str]:
+    return {name for name in re.findall(r"[A-Za-z_$][\w$]*", text) if len(name) > 2 and name not in _NOT_CALLS}
+
+
+def _relied_on(
+    unit: Unit, shown: Unit, suspect: Suspect, evidence: Sequence[Evidence], far: Sequence[Snippet], removed: Removed,
+) -> list[tuple[str, int, int]]:
+    flagged = split_lines(unit.text)[suspect.line - unit.start_line]
+    names = _names("\n".join([flagged, *(e.quote for e in evidence)]))
+    spans = [(s.file, s.start_line, s.end_line) for s in far if names & _names(s.text)]
+    spans += [(unit.file, max(1, n - 1), n) for n, text in removed
+              if not shown.start_line <= n <= shown.end_line + 1 and names & _names(text)]
+    return list(dict.fromkeys(spans))
+
+
 def _evidence_file(line: int, quote: str, unit: Unit, context: Sequence[Snippet]) -> str:
     """The file of the code shown with `quote` on `line`: the unit or a context snippet. The line
     numbers of a snippet from another file overlap the unit's, so the quote tells them apart; when
@@ -517,8 +532,10 @@ class ReviewSwarm:
     - One failing step loses that suspect or unit, never the review; BudgetExceeded stops new work.
     - `max_findings` keeps only that many findings: first those on lines the change touched (so
       the limit never hides one from a PR gate), then the most severe and most certain.
-    - A finding's flow span is its whole unit: the change that breaks a line is often elsewhere
-      in the unit, a deleted check a few lines up.
+    - A finding's flow span is the part of its unit the checker was shown (all of it unless
+      --strong cut a window): the change that breaks a line is often elsewhere in the unit, a
+      deleted check a few lines up. Changed lines outside the window count when they name
+      something the flagged code names.
     - Findings carry `category` (the kind of defect) and no CWE. Two findings at the same line of
       the same file are one; the more confident is kept.
     """
@@ -802,7 +819,7 @@ class ReviewSwarm:
             outcome.counts["suspects"] += len(suspects)
             def check(s: Suspect) -> _Outcome:
                 view, far = self._window(unit, s.line, added) if self.strong else (unit, [])
-                return self._check(unit, s, added, removed, [*context, *far], view)
+                return self._check(unit, s, added, removed, context, view, far)
 
             for part in checks.map(check, suspects):
                 outcome.findings.extend(part.findings)
@@ -823,12 +840,13 @@ class ReviewSwarm:
 
     def _check(
         self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed, context: Sequence[Snippet],
-        view: Unit | None = None,
+        view: Unit | None = None, far: Sequence[Snippet] = (),
     ) -> _Outcome:
-        """`view`, when given, is the part of `unit` the checker is shown; the finding still spans the whole unit."""
+        """`view`, when given, is the part of `unit` the checker is shown, and `far` the changed lines outside it."""
         part = _Outcome()
+        shown = view or unit
         try:
-            check = self.checker.run(view or unit, suspect, added, removed, context)
+            check = self.checker.run(shown, suspect, added, removed, [*context, *far])
         except BudgetExceeded:
             part.budget_exhausted = True
             return part
@@ -865,10 +883,10 @@ class ReviewSwarm:
             fix=check.fix,
             evidence=list(kept),
             trace=[f"suspect: line {suspect.line}: {suspect.claim}"],
-            # The whole unit, so a change anywhere in it (a check deleted above the line) counts.
             flow_file=unit.file,
-            flow_line=unit.start_line,
-            flow_end_line=unit.end_line,
+            flow_line=shown.start_line,
+            flow_end_line=shown.end_line,
+            hop_spans=_relied_on(unit, shown, suspect, kept, far, removed) if view else [],
             category=suspect.kind,
         )
         part.findings.append(finding)

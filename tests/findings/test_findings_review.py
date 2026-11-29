@@ -4,9 +4,12 @@ Each test is one defect. It collects every failing case and asserts once.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+import pytest
 from test_findings_graph import EXPLOIT, GraphSwarm, at, pt, scripted, units_of
+from test_findings_pr import _repo, _Reviewers, _review
 
 from araxy.symbols import SymbolIndex
 from araxy.types import SourceFile
@@ -147,3 +150,33 @@ def test_R3_a_classmethod_called_through_its_class_skips_cls_and_an_explicit_sel
         "explicit self": linked(explicit_self_files, "Service.run", ["self", "a", "b"], "a", "def run(self, a, b):", 'Service.run(svc, name, "x")', 1),
     }.items() if not ok]
     assert not_linked == []
+
+
+def test_R4_strong_finding_is_introduced_only_by_a_change_in_what_the_checker_saw_and_relied_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """review.py _window: the --strong checker sees a window around the line and the changed lines outside it; the PR gate counts a finding only when 'the change touched the flaw'."""
+    filler = "".join(f"def f{i}(a):\n    v = a + {i}\n    return v\n\n\n" for i in range(60))
+
+    def introduced(name: str, before: str, after: str, flagged: str) -> bool:
+        line = next(n for n, text in enumerate(after.split("\n"), 1) if text.strip() == flagged)
+        reviewers = _Reviewers(
+            spots=[{"line": line, "kind": "logic", "claim": "the value may be wrong", "reason": "see the line"}],
+            check=lambda user: {
+                "evidence": [{"line": line, "quote": flagged}], "reasoning": "it breaks", "status": "confirmed", "confidence": 0.9,
+                "title": "defect", "comment": "this line is wrong", "severity": "high", "fix": "fix it"},
+        )
+        report = _review(_repo(tmp_path / name, {"m.py": before}, {"m.py": after}), reviewers, capsys, "--strong")
+        (finding,) = report["findings"]
+        return finding["introduced_by_change"]
+
+    old_bug = "import os\n\n\n" + filler + "def first(items):\n    return items[0]\n"
+    unrelated_change = old_bug.replace("v = a + 1\n", "v = a + 2\n", 1)
+    guard = "def load(raw):\n    if raw is None:\n        raise ValueError(raw)\n    return raw\n\n\n"
+    use = "def use(raw):\n    return load(raw).strip()\n"
+    unguarded = guard.replace("    if raw is None:\n        raise ValueError(raw)\n", "")
+    got = {
+        "an old bug far from an unrelated change": introduced("old", old_bug, unrelated_change, "return items[0]"),
+        "a guard deleted far from the line that needed it": introduced("guard", guard + filler + use, unguarded + filler + use, "return load(raw).strip()"),
+    }
+    assert got == {"an old bug far from an unrelated change": False, "a guard deleted far from the line that needed it": True}
