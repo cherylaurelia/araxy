@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .chunker import _RUBY_ENDLESS, _RUBY_ONE_LINE, _strip_ruby_comment
 from .types import Snippet, SourceFile
 
 _IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*\Z")
@@ -191,6 +192,9 @@ def _python_end(lines: list[str], start: int) -> int:
 
 def _ruby_end(lines: list[str], start: int) -> int:
     """The `end` at the same indentation as the definition, or the definition line."""
+    code = _strip_ruby_comment(lines[start]).strip()
+    if _RUBY_ONE_LINE.search(code) or _RUBY_ENDLESS.match(code):
+        return start
     indent = len(lines[start]) - len(lines[start].lstrip())
     for i in range(start + 1, len(lines)):
         stripped = lines[i].strip()
