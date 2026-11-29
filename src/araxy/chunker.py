@@ -23,6 +23,9 @@ _ALIASES = {
     "c#": "csharp", "cs": "csharp", "rs": "rust", "golang": "go", "kt": "kotlin", "kts": "kotlin",
 }
 _MAX_NESTING = 8  # how many containers deep (namespace > class > inner class...) cutting may descend
+# The longest a unit's text may be. Without it one 300 KB line makes one unit, and a model server
+# that cuts long prompts short could return a clean answer for code it never read.
+_MAX_UNIT_CHARS = 24_000
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,9 @@ class _Block:
 _Finder = Callable[[int, int, int], list[_Block]]
 
 
-def chunk_file(source: SourceFile, *, max_lines: int = 160, overlap: int = 12) -> list[Unit]:
+def chunk_file(
+    source: SourceFile, *, max_lines: int = 160, overlap: int = 12, max_chars: int = _MAX_UNIT_CHARS
+) -> list[Unit]:
     """Split a file into Units covering every non-blank line, in order.
 
     Prefer to cut at top-level definition boundaries, using per-language heuristics and no
@@ -65,11 +70,17 @@ def chunk_file(source: SourceFile, *, max_lines: int = 160, overlap: int = 12) -
 
     A container (class, impl, namespace, module...) longer than max_lines is cut at its
     members' boundaries first; only members that are still too long are windowed. `overlap` is
-    capped at max_lines - 1 so windows always advance. Raises ValueError if max_lines < 1 or
-    overlap < 0.
+    capped at max_lines - 1 so windows always advance.
+
+    No Unit's text is longer than max_chars: a span over it is cut between lines, and a line
+    longer than max_chars on its own is cut into windows of max_chars that overlap by an eighth,
+    each a Unit of that one line whose text is part of the line. Raises ValueError if
+    max_lines < 1, max_chars < 1 or overlap < 0.
     """
     if max_lines < 1:
         raise ValueError("max_lines must be at least 1")
+    if max_chars < 1:
+        raise ValueError("max_chars must be at least 1")
     if overlap < 0:
         raise ValueError("overlap must not be negative")
     overlap = min(overlap, max_lines - 1)
@@ -80,15 +91,8 @@ def chunk_file(source: SourceFile, *, max_lines: int = 160, overlap: int = 12) -
     finder = _finder_for(_canonical_language(source.language), lines)
     segments = _cover(finder, 0, len(lines) - 1, finder(0, len(lines) - 1, 0), max_lines)
     return [
-        Unit(
-            file=source.path,
-            language=source.language,
-            start_line=start + 1,
-            end_line=end + 1,
-            text="\n".join(lines[start : end + 1]),
-            name=name,
-        )
-        for start, end, name in _pack(segments, blank, max_lines, overlap)
+        Unit(file=source.path, language=source.language, start_line=start + 1, end_line=end + 1, text=text, name=name)
+        for start, end, name, text in _cap_chars(lines, blank, _pack(segments, blank, max_lines, overlap), max_chars)
     ]
 
 
@@ -234,6 +238,42 @@ def _windows(
         if high == end:
             return spans
         low += max_lines - overlap
+
+
+def _cap_chars(
+    lines: list[str], blank: list[bool], spans: list[tuple[int, int, str]], max_chars: int
+) -> list[tuple[int, int, str, str]]:
+    """The spans with their text, (start, end, name, text), cut so no text is over max_chars."""
+    out: list[tuple[int, int, str, str]] = []
+
+    def add(start: int, end: int, name: str) -> None:
+        trimmed = _trim(blank, start, end)
+        if trimmed:
+            out.append((trimmed[0], trimmed[1], name, "\n".join(lines[trimmed[0] : trimmed[1] + 1])))
+
+    step = max_chars - max_chars // 8
+    for start, end, name in spans:
+        low, size = start, -1  # the lines low..i-1 waiting to become a unit, and their text's length
+        for i in range(start, end + 1):
+            length = len(lines[i])
+            if low < i and size + 1 + length > max_chars:
+                add(low, i - 1, name)
+                low, size = i, -1
+            if length <= max_chars:
+                size += 1 + length
+                continue
+            # One line too long for a unit: windows over it, the last one ending at its end.
+            line = lines[i]
+            for at in range(0, length, step):
+                window = line[at : at + max_chars] if at + max_chars < length else line[-max_chars:]
+                if window.strip():
+                    out.append((i, i, name, window))
+                if at + max_chars >= length:
+                    break
+            low, size = i + 1, -1
+        if low <= end:
+            add(low, end, name)
+    return out
 
 
 def _indent(line: str) -> int:
@@ -471,22 +511,23 @@ def _is_ident_char(ch: str) -> bool:
     return ch.isalnum() or ch in "_$"
 
 
-def _regex_end(line: str, i: int) -> int | None:
-    """Where a JavaScript regex literal starting at line[i] == '/' ends, or None if it is not one."""
-    j, in_class = i + 1, False
-    while j < len(line):
+def _regex_ends(line: str) -> list[int | None]:
+    """ends[i + 1] is where a JavaScript regex literal starting at line[i] == '/' ends, or None.
+
+    One right-to-left pass gives the answer for every '/' on the line. Scanning forward from each
+    '/' instead costs time quadratic in the line's length on a line like '/[/[/[...'.
+    """
+    n = len(line)
+    outside: list[int | None] = [None] * (n + 2)  # scanning from j, not in a [...] class
+    inside: list[int | None] = [None] * (n + 2)  # scanning from j, in a class
+    for j in range(n - 1, -1, -1):
         ch = line[j]
         if ch == "\\":
-            j += 2
+            outside[j], inside[j] = outside[j + 2], inside[j + 2]
             continue
-        if in_class:
-            in_class = ch != "]"
-        elif ch == "[":
-            in_class = True
-        elif ch == "/":
-            return j + 1
-        j += 1
-    return None
+        outside[j] = j + 1 if ch == "/" else inside[j + 1] if ch == "[" else outside[j + 1]
+        inside[j] = outside[j + 1] if ch == "]" else inside[j + 1]
+    return outside
 
 
 def _lex_braces(lines: list[str], language: str) -> list[_Line]:
@@ -510,6 +551,7 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
             continue
         start = peak = depth
         code: list[str] = []
+        regex_ends: list[int | None] | None = None  # worked out at the line's first possible regex
         i, n = 0, len(line)
         while i < n:
             ch = line[i]
@@ -584,7 +626,9 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
             elif ch == "/" and js:
                 tail = "".join(code[-16:]).rstrip()
                 if not tail or tail[-1] in "(,=:[!&|?{};+-*%<>~^" or _REGEX_KEYWORD.search(tail):
-                    stop = _regex_end(line, i)
+                    if regex_ends is None:
+                        regex_ends = _regex_ends(line)
+                    stop = regex_ends[i + 1]
                     if stop is not None:
                         code.append("/r/")
                         i = stop
