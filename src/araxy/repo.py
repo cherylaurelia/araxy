@@ -1,7 +1,9 @@
 """Finding the source files worth reviewing in a directory."""
 from __future__ import annotations
 
+import codecs
 import os
+import re
 import subprocess
 from collections.abc import Collection, Iterator, Sequence
 from fnmatch import fnmatchcase
@@ -169,10 +171,39 @@ def iter_source_files(
         if b"\x00" in probe:
             skip(rel, "binary content")
             continue
+        if language == "python" and (problem := _declared_encoding_problem(probe)):
+            skip(rel, problem)
+            continue
         if rel not in forced and _says_generated(text):
             skip(rel, "marked as generated")
             continue
         yield SourceFile(path=rel, language=language, text=text)
+
+
+# Encodings in which every ASCII byte means itself and no byte changes the meaning of the next:
+# Araxy reads files as UTF-8, and under these the code reads the same way.
+_SAFE_ENCODINGS = {"utf-8", "utf-8-sig", "ascii", "latin-1"}
+_CODING = re.compile(rb"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")  # PEP 263
+
+
+def _declared_encoding_problem(head: bytes) -> str | None:
+    """Why a Python file's coding declaration (PEP 263) must stop its review, or None.
+
+    CPython decodes a source file with the codec its first two lines name. Under utf-7 or
+    unicode_escape, text Araxy shows as part of a comment decodes to a new line of live code,
+    so such a file is not reviewed and, in PR mode, the run says so.
+    """
+    lines = head.split(b"\n", 2)[:2]
+    cookie = next((m for m in (_CODING.match(line) for line in lines) if m), None)
+    if cookie is None:
+        return None
+    try:
+        name = codecs.lookup(cookie.group(1).decode("ascii")).name
+    except (LookupError, UnicodeDecodeError):
+        return "declares a source encoding Python does not know"
+    if name in _SAFE_ENCODINGS or name.startswith(("iso8859-", "cp125")):
+        return None
+    return f"declares source encoding {name}, which changes how the code reads"
 
 
 def _chain(root: Path, rel: str) -> Iterator[Path]:

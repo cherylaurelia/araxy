@@ -979,3 +979,29 @@ def test_pr_bug_review_reports_a_defect_in_a_changed_config_file(repo: Path, cap
     assert finding["file"] == "limits.properties" and finding["category"] == "text" and finding["introduced_by_change"] is True
     assert report["stats"]["review_confirmed"] == 1
     assert any("+2| max.price=1OO" in user and "Add price limits" in user for user in seen)
+
+
+# --- findings of the 2026-11-28 security review ------------------------------------------------
+
+
+def test_pr_reviews_the_committed_text_of_a_changed_file(swarm: type[FakeSwarm], repo: Path) -> None:
+    # F3: a committed working-tree-encoding (or a case clash on macOS) makes the file on disk
+    # differ from the blob git diffed. The review must see what was committed.
+    (repo / "app.py").write_text((repo / "app.py").read_text() + "\n\ndef bad(request):\n    return eval(request.args['q'])\n")
+    git(repo, "commit", "-q", "-am", "bad")
+    (repo / "app.py").write_bytes((repo / "app.py").read_text().encode("cp037"))  # EBCDIC, as working-tree-encoding=IBM037 writes it
+    assert run(["pr", str(repo), "--base", "base", "-q"]) == 0
+    texts = [u.text for u in swarm.instances[0].units]
+    assert any("eval(request.args['q'])" in text for text in texts)
+
+
+def test_a_report_is_not_written_through_a_symlinked_directory_in_the_reviewed_tree(
+    swarm: type[FakeSwarm], project: Path, tmp_path: Path
+) -> None:
+    # F21: the author of a change can commit reports/ as a symlink to a directory elsewhere.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (project / "reports").symlink_to(elsewhere, target_is_directory=True)
+    assert run(["scan", str(project), "-q", "--output", str(project / "reports" / "araxy.json"), "--format", "json"]) == 2
+    assert not (elsewhere / "araxy.json").exists()
+    assert run(["scan", str(project), "-q", "--output", str(tmp_path / "out.json"), "--format", "json"]) == 0

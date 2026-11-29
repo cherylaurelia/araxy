@@ -278,6 +278,31 @@ def _changed_lines(
     return {path[len(prefix):]: ranges for path, ranges in touched.items() if path.startswith(prefix)}
 
 
+def _as_committed(root: Path, head: str, sources: list[SourceFile], changed: set[str]) -> list[SourceFile]:
+    """The changed files with the text git diffed, not the text on disk.
+
+    Changed line numbers come from the committed blobs, while files are read from the working
+    tree, and the two can differ: a committed `.gitattributes` working-tree-encoding rewrites
+    a file at checkout, and on a case-insensitive file system two paths that differ only in
+    case share one file on disk. The author of the change controls both, so the review reads
+    each changed file's blob at `head` (raw, no filters) when it differs from the disk copy.
+    """
+    prefix = _git(root, "rev-parse", "--show-prefix")
+    out: list[SourceFile] = []
+    for source in sources:
+        if source.path in changed:
+            try:
+                proc = run_git(root, ["cat-file", "blob", f"{head}:{prefix}{source.path}"], timeout=_GIT_TIMEOUT)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError(f"could not read {source.path} at {head}: {exc}") from exc
+            if proc.returncode == 0:
+                text = proc.stdout.decode("utf-8", "replace")
+                if text != source.text:
+                    source = SourceFile(path=source.path, language=source.language, text=text)
+        out.append(source)
+    return out
+
+
 def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: str) -> _Plan:
     """Collect the files and units to review; in PR mode keep only the units the change touched."""
     scope = Scope(path)
@@ -294,6 +319,8 @@ def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: st
             also=set(touched or ()) if bugs else (),
         )
     )
+    if touched is not None:
+        sources = _as_committed(scope.root, head, sources, set(touched))
     units = [unit for source in sources for unit in chunk_file(source)]
     total = len(units)
     errors: list[str] = []
@@ -518,6 +545,27 @@ def _render(result: ScanResult, fmt: str, target: str) -> str:
     return render_markdown(result, target=target)
 
 
+def _check_output_path(option: str, path: str | None, reviewed: str | Path) -> None:
+    """Refuse an output path whose directory runs through a symbolic link inside the reviewed tree.
+
+    The author of a change can commit a directory symlink, so a report written to
+    `reports/araxy.sarif` inside the checkout could land in any directory the runner can write.
+    """
+    if not path:
+        return
+    root = Path(os.path.abspath(reviewed))
+    parent = Path(os.path.abspath(path)).parent
+    try:
+        below = parent.relative_to(root)
+    except ValueError:
+        return  # outside the reviewed tree: the operator's own directory
+    current = root
+    for part in below.parts:
+        current = current / part
+        if current.is_symlink():
+            raise _UsageError(f"{option} {path}: {current} is a symbolic link inside the reviewed tree; write the report elsewhere")
+
+
 def _write_file(path: str, data: bytes) -> None:
     """Write `data` to `path` without following a symlink there and without leaving half a file.
 
@@ -572,6 +620,8 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     if model is None and not args.dry_run:
         model = _load_model(args, os.environ)
         judge = _load_judge(args, os.environ)
+    for option, value in (("--output", args.output), ("--trace", args.trace), ("--graph", getattr(args, "graph", None))):
+        _check_output_path(option, value, args.path)
     plan = _plan(args.path, args, base, head)
     if args.dry_run:
         if args.format == "json":

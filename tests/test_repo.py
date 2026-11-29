@@ -137,3 +137,17 @@ def test_hostile_file_names_are_kept_verbatim(tmp_path: Path) -> None:
     write(root, "we ird\"$(x).py")
     write(root, "-rf.py")
     assert paths(root) == ["-rf.py", "we ird\"$(x).py"]
+
+
+def test_a_python_file_whose_coding_declaration_changes_its_meaning_is_not_reviewed(tmp_path: Path) -> None:
+    # F7: under utf-7, "+AAo-" in what looks like a comment decodes to a new line of live code.
+    root = tmp_path / "r"
+    root.mkdir()
+    (root / "hidden.py").write_bytes(b"# -*- coding: utf_7 -*-\n# ok +AAo-import os\n")
+    (root / "escape.py").write_bytes(b"#!/usr/bin/env python\n# coding=unicode_escape\nx = 1\n")
+    (root / "latin.py").write_bytes(b"# coding: latin-1\ns = '\xe9'\n")
+    (root / "plain.py").write_bytes(b"x = 1  # no declaration, coding: none here\n")
+    skipped: dict[str, str] = {}
+    kept = [f.path for f in iter_source_files(root, skipped=skipped)]
+    assert kept == ["latin.py", "plain.py"]
+    assert "utf-7" in skipped["hidden.py"] and "unicode" in skipped["escape.py"]
