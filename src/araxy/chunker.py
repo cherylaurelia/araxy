@@ -506,6 +506,7 @@ class _Line:
 
 _CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]{1,6}\}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)|[^\\'])'")
 _RUST_RAW = re.compile(r'b?r(#*)"')
+_JS_FUNCTION_HEAD = re.compile(r"(?<![\w$.])function(?![\w$])[\s*]*(?:[\w$]+\s*)?")
 _PHP_HEREDOC = re.compile(r"""<<<[ \t]*(['"]?)([A-Za-z_]\w*)\1""")
 _PHP_OPEN = re.compile(r"<\?(?:php\b|=)", re.IGNORECASE)
 _CPP_RAW = re.compile(r'(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(')
@@ -536,6 +537,12 @@ def _regex_ends(line: str) -> list[int | None]:
     return outside
 
 
+def _opens_function_params(line: str, i: int) -> bool:
+    """Whether the `(` at line[i] opens the parameter list of a JavaScript `function`."""
+    at = line.rfind("function", max(0, i - 120), i)
+    return at >= 0 and _JS_FUNCTION_HEAD.fullmatch(line, at, i) is not None
+
+
 def _lex_braces(lines: list[str], language: str) -> list[_Line]:
     """Track brace depth line by line, skipping braces inside strings, comments and directives."""
     js = language in ("javascript", "typescript")
@@ -552,6 +559,8 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
     directive_continues = False
     heredoc: str | None = None  # the label that ends the PHP heredoc or nowdoc we are inside
     html = False  # PHP: after `?>`, until the next `<?php`
+    parens = 0  # JavaScript: open `(`
+    params_at = 0  # JavaScript: `parens` just inside a `function (...)` parameter list, else 0
     for line in lines:
         i = 0
         if heredoc is not None:
@@ -611,7 +620,9 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
                 continue
             if ch == "#" and language == "php" and not line.startswith("#[", i):
                 break
-            if ch == "{":
+            if params_at and not templates and ch in "{}":
+                pass  # a pattern, type or default value in the parameters, not a block
+            elif ch == "{":
                 if templates:
                     templates[-1] += 1
                 else:
@@ -655,6 +666,14 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
                 html = True
                 i += 2
                 continue
+            elif ch == "(" and js:
+                parens += 1
+                if not params_at and _opens_function_params(line, i):
+                    params_at = parens
+            elif ch == ")" and js:
+                if params_at == parens:
+                    params_at = 0
+                parens = max(0, parens - 1)
             elif ch == "/" and js:
                 tail = "".join(code[-16:]).rstrip()
                 if not tail or tail[-1] in "(,=:[!&|?{};+-*%<>~^" or _REGEX_KEYWORD.search(tail):
@@ -744,9 +763,9 @@ def _brace_finder(lines: list[str], language: str) -> _Finder:
             current = info[head].code
             prev = info[head - 1]
             text = prev.code
-            if prev.directive or not text or prev.depth != level or prev.end_depth != level or text[-1] in ";{}":
+            if prev.directive or not text or prev.depth != level or prev.end_depth != level or text[-1] in ";}":
                 break
-            if text[-1] in ",(" or current[:1] in "{)":
+            if text[-1] in ",({" or current[:1] in "{)":
                 head -= 1  # a parameter list or a lone brace: the declaration plainly goes on
                 continue
             if _DEF_START.match(current):
