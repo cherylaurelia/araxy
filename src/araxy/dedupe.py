@@ -100,8 +100,20 @@ def dedupe(findings: Sequence[Finding]) -> list[Finding]:
     trace and the hop spans; widen line..end_line (and the flow span, when both are in the same
     file) to cover both; introduced_by_change is True if either is True,
     else False if either is False, else None. Merging is transitive. Inputs are not mutated.
-    Survivors get stable ids "ARX-001", "ARX-002", ... in ranked order.
+    Survivors get stable ids "ARX-001", "ARX-002", ... in ranked order. A merge widens a span and
+    so can make it meet a finding it did not meet before: passes repeat until none merges, which
+    makes dedupe(dedupe(x)) equal dedupe(x).
     """
+    count = len(findings)
+    merged = _merge_pass(findings)
+    while len(merged) < count:
+        count = len(merged)
+        merged = _merge_pass(merged)
+    return [replace(f, id=f"ARX-{n:03d}") for n, f in enumerate(merged, 1)]
+
+
+def _merge_pass(findings: Sequence[Finding]) -> list[Finding]:
+    """One round of merging every group of findings that `same_flaw` links, ranked."""
     # Union-find over the pairwise relation, so A~B and B~C merge all three.
     parent = list(range(len(findings)))
 
@@ -126,8 +138,7 @@ def dedupe(findings: Sequence[Finding]) -> list[Finding]:
         for other in ordered[1:]:
             current = _merge(current, other)
         merged.append(current)
-    ranked = rank(merged)
-    return [replace(f, id=f"ARX-{n:03d}") for n, f in enumerate(ranked, 1)]
+    return rank(merged)
 
 
 def rank(findings: Sequence[Finding]) -> list[Finding]:
