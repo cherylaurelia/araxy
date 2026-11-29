@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from test_findings_graph import EXPLOIT, GraphSwarm, pt, scripted, units_of
+from test_findings_graph import EXPLOIT, GraphSwarm, at, pt, scripted, units_of
 
 from araxy.symbols import SymbolIndex
 from araxy.types import SourceFile
@@ -117,3 +117,33 @@ def test_R2_defence_that_says_a_protection_is_missing_is_dropped_and_one_that_ne
     wrongly_kept = [reason for reason in says_missing if not reported(reason)]
     wrongly_dropped = [reason for reason in says_present if reported(reason)]
     assert (wrongly_kept, wrongly_dropped) == ([], [])
+
+
+def test_R3_a_classmethod_called_through_its_class_skips_cls_and_an_explicit_self_is_passed() -> None:
+    """graph.py _receiver_offset: a call 'leaves the callee's leading `self` or `cls` parameter to the receiver'; `Service.run(svc, x)` passes it."""
+    classmethod_files = {"app.py": (
+        'import os\n\n\nclass Service:\n    @classmethod\n    def create(cls, cmd):\n        os.system("run " + cmd)\n\n\n'
+        'def handler(request):\n    name = request.args["name"]\n    Service.create(name)\n')}
+    explicit_self_files = {"app.py": (
+        'import os\n\n\nclass Service:\n    def run(self, a, b):\n        os.system("run " + a)\n\n\n'
+        'def handler(request, svc):\n    name = request.args["name"]\n    Service.run(svc, name, "x")\n')}
+
+    def linked(files: dict[str, str], callee: str, params: list[str], param: str, def_line: str, call_line: str, arg: int) -> bool:
+        def facts(user: str) -> dict[str, Any]:
+            return {"functions": [
+                {"name": callee, "params": params, "flows": [{
+                    "from": pt(files, "app.py", "param", param, def_line),
+                    "to": pt(files, "app.py", "sink", "os.system", 'os.system("run " + ' + param + ")")}]},
+                {"name": "handler", "params": ["request"], "flows": [{
+                    "from": pt(files, "app.py", "external", "the name query parameter", 'request.args["name"]'),
+                    "to": pt(files, "app.py", "call", callee, call_line, arg)}]}]}
+
+        out = GraphSwarm(scripted(facts), files=files).scan(units_of(files))
+        return [(f.line, f.flow_line) for f in out.result.findings] == [
+            (at(files, "app.py", "os.system"), at(files, "app.py", 'request.args["name"]'))]
+
+    not_linked = [label for label, ok in {
+        "classmethod through its class": linked(classmethod_files, "Service.create", ["cls", "cmd"], "cmd", "def create(cls, cmd):", "Service.create(name)", 0),
+        "explicit self": linked(explicit_self_files, "Service.run", ["self", "a", "b"], "a", "def run(self, a, b):", 'Service.run(svc, name, "x")', 1),
+    }.items() if not ok]
+    assert not_linked == []

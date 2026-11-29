@@ -100,11 +100,13 @@ _PATH = re.compile(r"\.|::|->")
 
 def _receiver_offset(call: str, callee: Flow) -> int:
     """1 when `call` leaves the callee's leading `self` or `cls` parameter to the receiver:
-    `svc.run(x)` for `Service.run(self, x)` puts x at parameter 1. `Service.run(svc, x)` passes it."""
-    if callee.params[:1] not in (("self",), ("cls",)):
+    `svc.run(x)` for `Service.run(self, x)` puts x at parameter 1, and so does `Service.create(x)` for
+    `create(cls, x)`. `Service.run(svc, x)` passes self."""
+    lead = callee.params[:1]
+    if lead not in (("self",), ("cls",)):
         return 0
     called, defined = _PATH.split(call.strip()), _PATH.split(callee.function.strip())
-    return int(len(called) > 1 and called[-2:-1] != defined[-2:-1])
+    return int(len(called) > 1 and (lead == ("cls",) or called[-2:-1] != defined[-2:-1]))
 
 
 def _store_key(value: str) -> str:
