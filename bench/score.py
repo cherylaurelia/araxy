@@ -81,9 +81,10 @@ def main(results, apps):
         found = sum(1 for v in hit.values() if v)
         cwe_ok = sum(1 for v in truth["vulnerabilities"] if hit[v["id"]] and hit[v["id"]].get("cwe") == v["cwe"])
         look = sum(1 for _, w in fas if w.startswith("look-alike"))
+        flagged = len({w for _, w in fas if w.startswith("look-alike")})  # distinct functions, not findings
         st = report.get("stats", {})
         tot["apps"] += 1; tot["vulns"] += len(hit); tot["found"] += found; tot["cwe_ok"] += cwe_ok
-        tot["fa"] += len(fas); tot["fa_lookalike"] += look; tot["errors"] += len(report.get("errors", []))
+        tot["fa"] += len(fas); tot["fa_lookalike"] += flagged; tot["errors"] += len(report.get("errors", []))
         tot["calls"] += st.get("llm_calls", 0); tot["ptok"] += st.get("prompt_tokens", 0); tot["ctok"] += st.get("completion_tokens", 0)
         tot["secs"] += st.get("seconds", 0); tot["safe"] += len(truth["safe"])
         missed = ",".join(v["cwe"].replace("CWE-", "") for v in truth["vulnerabilities"] if not hit[v["id"]])
