@@ -165,6 +165,7 @@ def _ruby_end(lines: list[str], start: int) -> int:
 def _brace_end(lines: list[str], start: int, limit: int) -> int:
     """Where the braces opened at or after `start` balance, ignoring strings and comments roughly."""
     depth = 0
+    parens = 0  # inside the signature's (...), `{}` is a default value or a type, not the body
     opened = False
     in_block = False
     for i in range(start, min(len(lines), start + limit)):
@@ -189,10 +190,12 @@ def _brace_end(lines: list[str], start: int, limit: int) -> int:
                 j += 1
             elif ch in "\"'`":
                 quote = ch
-            elif ch == "{":
+            elif ch in "()" and not opened:
+                parens = max(0, parens + (1 if ch == "(" else -1))
+            elif ch == "{" and not parens:
                 depth += 1
                 opened = True
-            elif ch == "}":
+            elif ch == "}" and not parens:
                 depth -= 1
                 if opened and depth <= 0:
                     return i
