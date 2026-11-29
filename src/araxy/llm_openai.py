@@ -72,7 +72,7 @@ class OpenAICompatModel:
     - `base_url` like "https://host/v1" (a trailing slash is tolerated).
     - Sends Authorization: Bearer <api_key> only when api_key is non-empty (local servers need none).
     - json_mode=True adds response_format {"type": "json_object"}; if the server rejects that
-      with HTTP 400, retry once without it and remember not to send it again.
+      with HTTP 400, retry once without it and, when that succeeds, remember not to send it again.
     - Retries on 408/429/5xx and network errors with exponential backoff and jitter (honouring
       Retry-After), up to `max_retries`; anything else, or exhausted retries, raises LLMError
       with the status and a short body excerpt. Never include the API key in an error or log.
@@ -194,10 +194,11 @@ class OpenAICompatModel:
                 body["response_format"] = {"type": "json_object"}
             status, data, headers, network_error = self._post(body)
             if 200 <= status < 300:
+                if fell_back:  # it works without the format only: the server rejected the format
+                    with self._lock:
+                        self._json_mode_supported = False
                 return self._parse(data)
             if status == 400 and use_format and not fell_back:
-                with self._lock:
-                    self._json_mode_supported = False
                 use_format = False
                 fell_back = True
                 continue
