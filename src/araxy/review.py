@@ -719,14 +719,25 @@ class ReviewSwarm:
                                        symbol=f"call to {found.group(1)}"))
         return context
 
-    def _window(self, unit: Unit, line: int) -> Unit:
-        """For --strong: the part of a whole-file unit the checker is shown, around one line."""
+    def _window(self, unit: Unit, line: int, added: Ranges) -> tuple[Unit, list[Snippet]]:
+        """For --strong: the part of a whole-file unit the checker is shown: a window around one
+        line, and as snippets the added or edited lines that fall outside it (a changed signature
+        far from the call that now breaks)."""
         if unit.end_line - unit.start_line < 2 * _CHECK_LINES:
-            return unit
+            return unit, []
         lo = max(unit.start_line, line - _CHECK_LINES)
         hi = min(unit.end_line, line + _CHECK_LINES)
-        lines = split_lines(unit.text)[lo - unit.start_line : hi - unit.start_line + 1]
-        return Unit(file=unit.file, language=unit.language, start_line=lo, end_line=hi, text="\n".join(lines))
+        lines = split_lines(unit.text)
+        window = Unit(file=unit.file, language=unit.language, start_line=lo, end_line=hi,
+                      text="\n".join(lines[lo - unit.start_line : hi - unit.start_line + 1]))
+        far: list[Snippet] = []
+        for start, end in added:
+            start, end = max(start, unit.start_line), min(end, unit.end_line)
+            for first, last in ((start, min(end, lo - 1)), (max(start, hi + 1), end)):
+                if first <= last:
+                    text = "\n".join(lines[first - unit.start_line : last - unit.start_line + 1])
+                    far.append(Snippet(file=unit.file, start_line=first, end_line=last, text=text, symbol="changed lines"))
+        return window, far
 
     def _called_context(self, unit: Unit, added: Ranges) -> list[Snippet]:
         """Definitions, outside this unit, of functions the changed lines call: the spotter can then
@@ -780,9 +791,8 @@ class ReviewSwarm:
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
             def check(s: Suspect) -> _Outcome:
-                view = self._window(unit, s.line) if self.strong else unit
-                rows = removed if view is unit else [r for r in removed if view.start_line <= r[0] <= view.end_line + 1]
-                return self._check(view, s, added, rows, context)
+                view, far = self._window(unit, s.line, added) if self.strong else (unit, [])
+                return self._check(unit, s, added, removed, [*context, *far], view)
 
             for part in checks.map(check, suspects):
                 outcome.findings.extend(part.findings)
@@ -801,10 +811,14 @@ class ReviewSwarm:
         self._emit("unit_done", {"unit_id": unit.id, "findings": len(outcome.findings)})
         return outcome
 
-    def _check(self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed, context: Sequence[Snippet]) -> _Outcome:
+    def _check(
+        self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed, context: Sequence[Snippet],
+        view: Unit | None = None,
+    ) -> _Outcome:
+        """`view`, when given, is the part of `unit` the checker is shown; the finding still spans the whole unit."""
         part = _Outcome()
         try:
-            check = self.checker.run(unit, suspect, added, removed, context)
+            check = self.checker.run(view or unit, suspect, added, removed, context)
         except BudgetExceeded:
             part.budget_exhausted = True
             return part
