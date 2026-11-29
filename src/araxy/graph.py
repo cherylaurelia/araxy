@@ -92,6 +92,18 @@ def _last_name(value: str) -> str:
     return names[-1] if names else ""
 
 
+_PATH = re.compile(r"\.|::|->")
+
+
+def _receiver_offset(call: str, callee: Flow) -> int:
+    """1 when `call` leaves the callee's leading `self` or `cls` parameter to the receiver:
+    `svc.run(x)` for `Service.run(self, x)` puts x at parameter 1. `Service.run(svc, x)` passes it."""
+    if callee.params[:1] not in (("self",), ("cls",)):
+        return 0
+    called, defined = _PATH.split(call.strip()), _PATH.split(callee.function.strip())
+    return int(len(called) > 1 and called[-2:-1] != defined[-2:-1])
+
+
 def _store_key(value: str) -> str:
     """A store's name reduced to its words, so "the `users` table" and "users" meet."""
     words = [w for w in re.findall(r"[a-z0-9_]+", value.lower()) if w not in {"the", "a", "an", "table", "of"}]
@@ -437,8 +449,9 @@ def link(
             for nxt in callee:
                 if nxt.start.kind != "param":
                     continue
-                if 0 <= end.arg < len(nxt.params):
-                    if nxt.start.name == nxt.params[end.arg]:
+                at = end.arg + _receiver_offset(end.name, nxt) if end.arg >= 0 else -1
+                if 0 <= at < len(nxt.params):
+                    if nxt.start.name == nxt.params[at]:
                         out.append(nxt)
                 else:  # position unknown: any parameter of the callee may carry the data
                     out.append(nxt)
