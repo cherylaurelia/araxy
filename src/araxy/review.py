@@ -167,6 +167,19 @@ def fence_change(unit: Unit, added: Ranges, removed: Removed) -> str:
     return "\n\n".join(parts)
 
 
+def _evidence_file(line: int, quote: str, unit: Unit, context: Sequence[Snippet]) -> str:
+    """The file of the code shown with `quote` on `line`: the unit or a context snippet. The line
+    numbers of a snippet from another file overlap the unit's, so the quote tells them apart; when
+    none holds it, the first that covers the line (the unit first), else the unit's file."""
+    shown_code = [(unit.file, unit.start_line, unit.end_line, unit.text)] + [(c.file, c.start_line, c.end_line, c.text) for c in context]
+    holders = [(file, start, split_lines(text)) for file, start, end, text in shown_code if start <= line <= end]
+    wanted = " ".join(quote.split())
+    for file, start, rows in holders:
+        if 0 <= line - start < len(rows) and wanted in " ".join(rows[line - start].split()):
+            return file
+    return holders[0][0] if holders else unit.file
+
+
 class _ReviewAgent(StepAgent):
     """A step agent whose prompt ends with the rules for change-marked code."""
 
@@ -426,7 +439,7 @@ Reply with exactly this JSON shape:
         self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = ()
     ) -> Check:
         """Ask once. Evidence gets its file from whichever of the unit or a context snippet holds
-        the line. A "confirmed" ruling with no evidence or no comment is downgraded to "uncertain"."""
+        the quote on the line. A "confirmed" ruling with no evidence or no comment is downgraded to "uncertain"."""
         parts = [
             "Check this suspected defect against the code below. Reply with the JSON object only.",
             "<suspect>\n"
@@ -446,10 +459,7 @@ Reply with exactly this JSON shape:
             quote, line = item["quote"].strip(), item["line"]
             if not quote:
                 continue
-            file = unit.file
-            if not unit.start_line <= line <= unit.end_line:
-                file = next((s.file for s in context if s.start_line <= line <= s.end_line), unit.file)
-            evidence.append(Evidence(file=file, line=line, quote=quote))
+            evidence.append(Evidence(file=_evidence_file(line, quote, unit, context), line=line, quote=quote))
             if len(evidence) == MAX_EVIDENCE:
                 break
         confidence = _unit_interval(reply["confidence"])
