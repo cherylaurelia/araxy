@@ -140,6 +140,11 @@ def _build_parser() -> _Parser:
         "pull request, callers and callees as context, up to 10 suspicions per file",
     )
     common.add_argument(
+        "--editor", action="store_true",
+        help="pr with --review bugs or all: when more defects are confirmed than --max-comments, one more call "
+        "(to the judge model, else the main model) picks which to report",
+    )
+    common.add_argument(
         "--spotter-context", action="store_true",
         help="pr with --review bugs or all: show the spotter the definitions of functions the changed lines call",
     )
@@ -209,7 +214,7 @@ class _Console:
             self.error(text)
 
 
-_STEP_RECORDS = frozenset({"entries", "flows", "hypothesis", "verdict", "suspects", "check", "facts", "chain"})
+_STEP_RECORDS = frozenset({"entries", "flows", "hypothesis", "verdict", "suspects", "check", "editor", "facts", "chain"})
 
 
 def _plain(value: Any) -> Any:
@@ -428,6 +433,7 @@ def _review(
             spotters=min(getattr(args, "spotters", 1), 4),
             spotter_context=getattr(args, "spotter_context", False),
             strong=getattr(args, "strong", False),
+            editor=getattr(args, "editor", False),
             on_event=_Events(_Progress(console, len(plan.units)), trace),
         )
         result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all",
@@ -462,7 +468,8 @@ def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool, apart:
     stats["seconds"] = round(stats.get("seconds", 0) + bugs.stats.get("seconds", 0), 3)
     if not both:
         stats["units"], stats["units_total"] = bugs.stats.get("units", 0), bugs.stats.get("units_total", 0)
-    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit"):
+    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit",
+                 "editor_calls", "editor_fallbacks"):
         stats[f"review_{name}"] = bugs.stats.get(name, 0)
     return ScanResult(
         findings=_merge_apart(security.findings, bugs.findings) if apart else dedupe([*security.findings, *bugs.findings]),

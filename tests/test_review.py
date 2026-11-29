@@ -11,7 +11,7 @@ from araxy.dedupe import same_flaw
 from araxy.diff import parse_unified_diff
 from araxy.jsonio import ask_json
 from araxy.llm import Completion, LLMError, ScriptedModel
-from araxy.review import CheckerAgent, ReviewSwarm, SpotterAgent, Suspect, fence_change, marked
+from araxy.review import CheckerAgent, EditorAgent, ReviewSwarm, SpotterAgent, Suspect, fence_change, marked
 from araxy.types import Finding, SourceFile, Unit
 
 CODE = '''def total(items, discount):
@@ -298,6 +298,69 @@ def test_the_comment_limit_never_hides_a_finding_the_change_introduced() -> None
 def test_a_deletion_counts_as_a_change_when_ranking_for_the_limit() -> None:
     swarm = ReviewSwarm(ScriptedModel([]), files={}, added={"a.py": [(3, 3)]}, removed={"a.py": [(3, "x"), (8, "y")]})
     assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}
+
+
+def three_confirmed(editor: Any) -> Any:
+    """Spotter and checker confirming defects at lines 2, 3 and 4 (ranked 4, 2, 3); `editor(user)`
+    answers the editor, and the prompts it is sent are kept in `.editor_prompts`."""
+    def reply(system: str, user: str) -> str:
+        if system.startswith(EditorAgent.SYSTEM):
+            reply.editor_prompts.append(user)
+            return editor(user)
+        if system.startswith(SpotterAgent.SYSTEM):
+            return json.dumps({"defects": [{"line": n, "kind": "logic", "claim": f"problem {n}", "reason": "r"} for n in (2, 3, 4)], "needs": []})
+        n = int(user.split("line: ")[1].split("\n")[0])
+        return json.dumps({"evidence": [{"line": n, "quote": CODE.splitlines()[n - 1].strip()}], "reasoning": "r", "status": "confirmed",
+                           "confidence": {2: 0.7, 3: 0.95, 4: 0.8}[n], "title": f"t{n}", "comment": f"comment {n}",
+                           "severity": {2: "high", 3: "medium", 4: "high"}[n], "fix": "f"})
+    reply.editor_prompts = []
+    return reply
+
+
+def edited(monkeypatch: pytest.MonkeyPatch, editor: Any, limit: int = 2, on: bool = True, **settings: Any) -> tuple[Any, Any]:
+    script = three_confirmed(editor)
+    result = ReviewSwarm(ScriptedModel(script), files={"shop.py": CODE}, added=ADDED, removed=REMOVED, max_findings=limit,
+                         editor=on, **settings).scan([unit()])
+    return result, script
+
+
+def test_the_editor_picks_the_comments_and_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, script = edited(monkeypatch, lambda user: json.dumps({"reasoning": "r", "keep": ["c3", "c1", "c2"]}))
+    assert [f.line for f in result.findings] == [3, 4]
+    assert result.stats["editor_calls"] == 1 and result.stats["editor_fallbacks"] == 0 and result.stats["dropped_by_limit"] == 1
+    (prompt,) = script.editor_prompts
+    assert '<candidate id="c1" file="shop.py" line="4" severity="high" touched="yes">' in prompt and "comment 3" in prompt
+    assert "+3|     if discount > 1:" in prompt and "-before 3|     if 0 ‹ discount ‹ 1:" in prompt
+
+
+def test_the_editor_may_keep_fewer_and_unknown_or_repeated_ids_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, _ = edited(monkeypatch, lambda user: json.dumps({"keep": ["c9", "C2", "c2", "x"]}))
+    assert [f.line for f in result.findings] == [2]
+    assert result.stats["editor_fallbacks"] == 0 and result.stats["dropped_by_limit"] == 2
+
+
+@pytest.mark.parametrize("answer", ["not json at all", json.dumps({"keep": ["c7", "nope"]}), json.dumps({"keep": []})])
+def test_a_failed_or_empty_edit_keeps_the_ranking(monkeypatch: pytest.MonkeyPatch, answer: str) -> None:
+    events: list[tuple[str, Any]] = []
+    result, _ = edited(monkeypatch, lambda user: answer, on_event=lambda kind, data: events.append((kind, data)))
+    assert [f.line for f in result.findings] == [4, 2]
+    assert result.stats["editor_calls"] == 1 and result.stats["editor_fallbacks"] == 1
+    (record,) = [data for kind, data in events if kind == "editor"]
+    assert record["fallback"] is True and [c["id"] for c in record["candidates"]] == ["c1", "c2", "c3"]
+
+
+def test_the_editor_runs_on_the_judge(monkeypatch: pytest.MonkeyPatch) -> None:
+    judge = ScriptedModel(three_confirmed(lambda user: json.dumps({"keep": ["c3"]})))
+    main = ScriptedModel(three_confirmed(lambda user: pytest.fail("the editor ran on the main model")))
+    result = ReviewSwarm(main, judge=judge, files={"shop.py": CODE}, added=ADDED, max_findings=2, editor=True).scan([unit()])
+    assert [f.line for f in result.findings] == [3]
+
+
+@pytest.mark.parametrize(("limit", "on"), [(3, True), (2, False)])
+def test_no_editor_call_when_the_findings_fit_or_it_is_off(monkeypatch: pytest.MonkeyPatch, limit: int, on: bool) -> None:
+    result, script = edited(monkeypatch, lambda user: pytest.fail("the editor was called"), limit=limit, on=on)
+    assert len(result.findings) == limit and not script.editor_prompts
+    assert result.stats["editor_calls"] == 0 and result.stats["editor_fallbacks"] == 0
 
 
 def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None:

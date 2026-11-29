@@ -1048,6 +1048,37 @@ def test_pr_bug_review_reports_a_defect_in_a_changed_config_file(repo: Path, cap
 
 
 
+@pytest.mark.parametrize("on", [True, False])
+def test_pr_editor_picks_the_comments_to_post(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], on: bool
+) -> None:
+    from araxy.review import EditorAgent, SpotterAgent
+
+    lines = (APP + ADDED).splitlines()
+    first, second = (lines.index(text) + 1 for text in ('    name = request.args["name"]', "    return db.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")"))
+    edits: list[str] = []
+
+    def model(system: str, user: str) -> str:
+        if system.startswith(EditorAgent.SYSTEM):
+            edits.append(user)
+            return json.dumps({"reasoning": "r", "keep": ["c2"]})
+        if system.startswith(SpotterAgent.SYSTEM):
+            return json.dumps({"defects": [{"line": n, "kind": "logic", "claim": f"problem {n}", "reason": "r"} for n in (first, second)], "needs": []})
+        n = first if f"line: {first}\n" in user else second
+        return json.dumps({"evidence": [{"line": n, "quote": lines[n - 1].strip()}], "reasoning": "r", "status": "confirmed",
+                           "confidence": 0.9 if n == first else 0.7, "title": f"t{n}", "comment": "c", "severity": "high", "fix": "f"})
+
+    trace = tmp_path / "trace.jsonl"
+    flags = ["--editor"] if on else []
+    run(["pr", str(repo), "--base", "base", "--review", "bugs", "--max-comments", "1", "--format", "json", "--fail-on", "never",
+         "-q", "--trace", str(trace), *flags], model=ScriptedModel(model))
+    report = json.loads(capsys.readouterr().out)
+    assert [f["line"] for f in report["findings"]] == [second if on else first]
+    assert report["stats"]["review_editor_calls"] == len(edits) == (1 if on else 0)
+    records = [json.loads(line) for line in trace.read_text().splitlines()]
+    assert [r["kept"] for r in records if r["kind"] == "editor"] == ([["c2"]] if on else [])
+
+
 def test_pr_reviews_the_committed_text_of_a_changed_file(swarm: type[FakeSwarm], repo: Path) -> None:
     (repo / "app.py").write_text((repo / "app.py").read_text() + "\n\ndef bad(request):\n    return eval(request.args['q'])\n")
     git(repo, "commit", "-q", "-am", "bad")
