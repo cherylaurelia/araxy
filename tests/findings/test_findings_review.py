@@ -4,6 +4,9 @@ Each test is one defect. It collects every failing case and asserts once.
 """
 from __future__ import annotations
 
+import json
+import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +14,10 @@ import pytest
 from test_findings_graph import EXPLOIT, GraphSwarm, at, pt, scripted, units_of
 from test_findings_pr import _repo, _Reviewers, _review
 
+from araxy.llm import ScriptedModel
+from araxy.review import ReviewSwarm
 from araxy.symbols import SymbolIndex
-from araxy.types import SourceFile
+from araxy.types import SourceFile, Unit
 
 
 def _span(language: str, text: str, name: str):
@@ -180,3 +185,35 @@ def test_R4_strong_finding_is_introduced_only_by_a_change_in_what_the_checker_sa
         "a guard deleted far from the line that needed it": introduced("guard", guard + filler + use, unguarded + filler + use, "return load(raw).strip()"),
     }
     assert got == {"an old bug far from an unrelated change": False, "a guard deleted far from the line that needed it": True}
+
+
+def test_R5_a_big_rewrite_hands_each_unit_its_deleted_lines_in_time_that_does_not_grow_with_units_squared() -> None:
+    """review.py _removed_for: 'The lines the change deleted in or just before `unit`, and those in a gap no unit covers'."""
+    count, size, gap = 600, 8, 4
+    stride = size + gap
+    units = [Unit(file="big.py", language="python", start_line=1 + k * stride, end_line=k * stride + size,
+                  text="x\n" * (size - 1) + "x", name=f"f{k}") for k in range(count)]
+    deleted = [(n, f"old_{n}") for n in range(1, count * stride + 1) if n % 6]
+    assert len(deleted) == 6000
+    shown: dict[str, set[int]] = {}
+
+    def reply(system: str, user: str) -> str:
+        unit_lines = re.search(r'<code file="big.py" lines="(\d+-\d+)"', user)
+        assert unit_lines is not None
+        shown[unit_lines.group(1)] = {int(n) for n in re.findall(r"before line (\d+): old_", user)}
+        return json.dumps({"defects": [], "needs": []})
+
+    swarm = ReviewSwarm(ScriptedModel(reply), files={"big.py": "x\n" * (count * stride)}, added={"big.py": [(1, count * stride)]},
+                        removed={"big.py": deleted})
+    started = time.perf_counter()
+    swarm.scan(units)
+    seconds = time.perf_counter() - started
+
+    expected: dict[str, set[int]] = {u.id.split(":")[1]: set() for u in units}
+    for n, _ in deleted:
+        k, r = divmod(n - 1, stride)
+        for owner in ([k] if r <= size else [k, k + 1]):
+            if owner < count:
+                expected[units[owner].id.split(":")[1]].add(n)
+    assert shown == expected
+    assert seconds < 1, f"{seconds:.1f}s to hand 6000 deleted lines to 600 units"

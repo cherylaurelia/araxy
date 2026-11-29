@@ -17,9 +17,11 @@ from __future__ import annotations
 import re
 import threading
 import time
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from itertools import accumulate
 from typing import Any, ClassVar
 
 from .agents.base import StepAgent, _attr, defang, fence_context
@@ -593,7 +595,7 @@ class ReviewSwarm:
             ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-review") as pool,
             ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-check") as checks,
         ):
-            gone = [self._removed_for(unit, units) for unit in units]
+            gone = self._removed_by_unit(units)
             outcomes = list(pool.map(lambda unit, rows: self._review(unit, stop, checks, rows), units, gone))
         after = self.budget.summary()
         stats: dict[str, Any] = {"units": sum(o.reviewed for o in outcomes), "units_total": len(units)}
@@ -638,22 +640,37 @@ class ReviewSwarm:
             changed[path] = ranges
         return changed
 
-    def _removed_for(self, unit: Unit, units: Sequence[Unit]) -> list[tuple[int, str]]:
-        """The lines the change deleted in or just before `unit`, and those in a gap no unit covers
-        (blank lines between units, or before the first or after the last): the units on either
+    def _removed_by_unit(self, units: Sequence[Unit]) -> list[list[tuple[int, str]]]:
+        """For each unit, the lines the change deleted in or just before it, and those in a gap no unit
+        covers (blank lines between units, or before the first or after the last): the units on either
         side show those, as `units_touching` picked them for it."""
-        mine = [u for u in units if u.file == unit.file]
-        rows: list[tuple[int, str]] = []
-        for n, text in self.removed.get(unit.file, ()):
-            if any(u.start_line <= n <= u.end_line + 1 for u in mine):
-                if unit.start_line <= n <= unit.end_line + 1:
-                    rows.append((n, text))
-                continue
-            above = max((u.end_line for u in mine if u.end_line < n), default=None)
-            below = min((u.start_line for u in mine if u.start_line > n), default=None)
-            if unit.end_line == above or unit.start_line == below:
-                rows.append((n, text))
-        return rows
+        gone: list[list[tuple[int, str]]] = [[] for _ in units]
+        by_file: dict[str, list[int]] = {}
+        for index, unit in enumerate(units):
+            by_file.setdefault(unit.file, []).append(index)
+        for path, indexes in by_file.items():
+            order = sorted(indexes, key=lambda i: units[i].start_line)
+            starts = [units[i].start_line for i in order]
+            reach = list(accumulate((units[i].end_line for i in order), max))
+            ending: dict[int, list[int]] = {}
+            beginning: dict[int, list[int]] = {}
+            for i in order:
+                ending.setdefault(units[i].end_line, []).append(i)
+                beginning.setdefault(units[i].start_line, []).append(i)
+            for n, text in self.removed.get(path, ()):
+                hi = bisect_right(starts, n)
+                at = hi
+                covered = False
+                while at and reach[at - 1] + 1 >= n:
+                    at -= 1
+                    if units[order[at]].end_line + 1 >= n:
+                        gone[order[at]].append((n, text))
+                        covered = True
+                if not covered:
+                    beside = [*(ending.get(reach[hi - 1], ()) if hi else ()), *(beginning.get(starts[hi], ()) if hi < len(starts) else ())]
+                    for i in beside:
+                        gone[i].append((n, text))
+        return gone
 
     def _emit(self, kind: str, data: dict[str, Any]) -> None:
         if self._on_event is None:
