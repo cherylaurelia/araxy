@@ -109,7 +109,6 @@ def strip_code_spans(line: str) -> str:
     return re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
 
 
-# --- zero findings ------------------------------------------------------------------------------
 
 
 def test_zero_findings_reads_as_clean_and_shows_details() -> None:
@@ -156,7 +155,6 @@ def test_errors_and_budget_note() -> None:
     assert "The scan stopped early" in md
 
 
-# --- several findings ---------------------------------------------------------------------------
 
 
 def several() -> list[Finding]:
@@ -244,7 +242,6 @@ def test_multi_paragraph_prose_keeps_paragraphs() -> None:
     assert "First line continues.\n\nSecond." in md
 
 
-# --- PR mode ------------------------------------------------------------------------------------
 
 
 def test_pr_mode_counts_introduced_findings() -> None:
@@ -277,7 +274,6 @@ def test_full_scan_has_no_pr_wording() -> None:
     assert "introduced by this change" not in md
 
 
-# --- confidence and odd values ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -302,7 +298,6 @@ def test_stats_values_that_are_not_numbers_are_escaped() -> None:
     assert "- Model calls: True" in md
 
 
-# --- hostile text -------------------------------------------------------------------------------
 
 
 def test_pipes_in_cells_do_not_add_columns() -> None:
@@ -357,7 +352,7 @@ def test_fences_in_evidence_get_a_longer_fence() -> None:
     md = render_markdown(ScanResult(findings=[make_finding(evidence=ev)], stats=stats()))
     outside, blocks = fenced_regions(md)
     assert blocks == [[f"{n}| {q}" for n, q in enumerate(quotes, 1)]]
-    assert "``````" in md  # five backticks inside, so a fence of six
+    assert "``````" in md
     assert "## Scan details" in outside
 
 
@@ -375,14 +370,13 @@ def test_fences_and_headings_in_prose_cannot_open_blocks() -> None:
     findings = [make_finding(description=hostile, impact=hostile, reproduction=hostile, fix=hostile, trace=[hostile])]
     md = render_markdown(ScanResult(findings=findings, stats=stats(), errors=[hostile]))
     outside, blocks = fenced_regions(md)
-    assert len(blocks) == 1  # only the evidence block
+    assert len(blocks) == 1
     headings = [line for line in outside if line.startswith("#")]
     assert headings == ["# Araxy security review", "## AX-1: Command injection in export", "## Scan details"]
     block_start = re.compile(r"^ {0,3}(>|[-+=*_]|\d+[.)]|`{3}|~{3}| )")
     hostile_lines = [line for line in outside if "Fake heading" in line]
-    assert len(hostile_lines) == 6  # four prose fields, one trace item, one error
+    assert len(hostile_lines) == 6
     for line in hostile_lines:
-        # The report's own list items ("- " errors, "1. " trace) are allowed; what follows is not.
         content = re.sub(r"^(- |1\. )", "", line)
         assert not block_start.match(content), line
         assert content.startswith("\\`\\`\\` \\# Fake heading"), line
@@ -421,7 +415,6 @@ def test_links_and_images_are_neutralised() -> None:
 
 
 def test_www_after_an_underscore_is_broken_too() -> None:
-    # GFM autolinks "www." after "_", which is a word character, so \b alone missed it.
     md = render_markdown(ScanResult(findings=[make_finding(
         file="src/x_www.evil.example/login.py", title="see _WWW.evil.example/fix", description="a9www.b.c")]))
     assert "www." not in md.lower()

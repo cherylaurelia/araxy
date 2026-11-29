@@ -20,10 +20,7 @@ _LAST = re.compile(r"[A-Za-z_$][\w$]*\Z")
 @dataclass
 class TraceResult:
     flows: list[Flow] = field(default_factory=list)
-    # Names of functions the data is passed to whose bodies the agent could not see and needs
-    # in order to finish the trace. The swarm fetches them and asks again.
     needs: list[str] = field(default_factory=list)
-    # Flows past MAX_FLOWS that were left out, so the scan can report that the trace was cut.
     dropped: int = 0
 
 

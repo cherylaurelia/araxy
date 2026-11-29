@@ -22,22 +22,22 @@ def _lookup_span(language: str, text: str, name: str):
 def test_C1_c_definitions_with_own_line_return_type_or_wrapped_params_are_found():
     """symbols.py SymbolIndex: 'Index, per language, definitions of functions' (README: Araxy looks up the definition)."""
     source = (
-        "static int\n"                                   # 1
-        "parse_request(char *buf)\n"                     # 2
+        "static int\n"
+        "parse_request(char *buf)\n"
         "{\n"
-        "    return 111;\n"                              # 4
+        "    return 111;\n"
         "}\n"
         "\n"
-        "static int probe(struct device *dev,\n"         # 7
+        "static int probe(struct device *dev,\n"
         "                 const char *name)\n"
         "{\n"
-        "    return 222;\n"                              # 10
+        "    return 222;\n"
         "}\n"
         "\n"
-        "int\n"                                          # 13
-        "main (int argc, char **argv)\n"                 # 14
+        "int\n"
+        "main (int argc, char **argv)\n"
         "{\n"
-        "    return 333;\n"                              # 16
+        "    return 333;\n"
         "}\n"
     )
     cases = {"parse_request": ((1, 2), "return 111;"), "probe": ((7,), "return 222;"), "main": ((13, 14), "return 333;")}
@@ -127,12 +127,12 @@ def test_C5_braces_in_a_ts_js_parameter_list_do_not_split_the_function():
     }
     failures = []
     for language, (name, signature) in signatures.items():
-        for count in (20, 200):  # one unit, then windows of a function longer than max_lines
+        for count in (20, 200):
             source = signature + body(count) + "  return v0;\n}\n"
             sf = SourceFile("m." + ("js" if language == "javascript" else "ts"), language, source)
             total = len(sf.lines)
             units = chunk_file(sf)
-            inside = signature.count("\n") + 3  # a statement of the body
+            inside = signature.count("\n") + 3
             unit = next(u for u in units if u.start_line <= inside <= u.end_line)
             got = enclosing_definition(unit, inside)
             wrong_names = sorted({u.name for u in units if u.name != name})
@@ -215,7 +215,7 @@ def test_C9_enclosing_definition_finds_methods_in_every_unit_of_a_big_class():
         lines = sf.lines
         units = chunk_file(sf)
         assert len(units) > 1, "the class must be cut into several units for this test to mean anything"
-        length = 20 if language == "python" else 21  # def line, 18 body lines, return (and `end` in Ruby)
+        length = 20 if language == "python" else 21
         methods = {
             text.strip().split("(")[0][4:]: (number, number + length - 1)
             for number, text in enumerate(lines, 1)

@@ -67,7 +67,6 @@ def line_of(needle: str, text: str = APP) -> int:
     return next(n for n, line in enumerate(text.splitlines(), 1) if needle in line)
 
 
-# ------------------------------------------------------------------ which function is a line in
 
 
 def test_enclosing_definition_python() -> None:
@@ -75,7 +74,7 @@ def test_enclosing_definition_python() -> None:
     start = line_of("def ping(")
     assert enclosing_definition(unit, start + 1) == (start, start + 2, "ping")
     assert enclosing_definition(unit, line_of('["ping", "-c"'))[2] == "ping_list"
-    assert enclosing_definition(unit, line_of("LIMIT = 10")) is None  # a global, in no definition
+    assert enclosing_definition(unit, line_of("LIMIT = 10")) is None
     assert enclosing_definition(unit, 0) is None and enclosing_definition(unit, 999) is None
 
 
@@ -100,7 +99,6 @@ def test_enclosing_definition_honours_the_units_first_line() -> None:
     assert enclosing_definition(part, start + 2) == (start, start + 2, "ping")
 
 
-# ------------------------------------------------------------------ the sceptic stays on its function
 
 
 def claim() -> Hypothesis:
@@ -141,7 +139,7 @@ def test_a_second_ruling_from_the_wrong_function_counts_as_uncertain() -> None:
     model = ScriptedModel([verdict_json("refuted", [SIBLING])] * 2)
     verdict = SkepticAgent(model).run(unit_of(), claim())
     assert verdict.status == "uncertain" and verdict.evidence == ()
-    assert len(model.calls) == 2  # asked again once, never a third time
+    assert len(model.calls) == 2
 
 
 def test_a_confirmation_resting_only_on_another_function_is_not_a_confirmation() -> None:
@@ -166,10 +164,9 @@ def test_lines_outside_any_function_are_not_strays() -> None:
 def test_the_reply_shape_puts_evidence_and_reasoning_before_the_status() -> None:
     shape = next(line for line in SkepticAgent.SYSTEM.replace("\\\n", "").splitlines() if line.startswith('{"evidence": [{"line": 0'))
     assert shape.index('"evidence"') < shape.index('"reasoning"') < shape.index('"status"') < shape.index('"confidence"')
-    assert SkepticAgent.MAX_TOKENS <= 800  # a runaway reply is cut early
+    assert SkepticAgent.MAX_TOKENS <= 800
 
 
-# ------------------------------------------------------------------ one bad answer costs one lead
 
 
 class Script:
@@ -205,7 +202,6 @@ def test_a_step_with_no_usable_answer_loses_that_lead_only() -> None:
     assert result.stats["entry_points"] == 2 and result.stats["confirmed"] == 1
 
 
-# ------------------------------------------------------------------ retries leave the loop
 
 
 class Recording:
@@ -229,7 +225,6 @@ def test_each_retry_samples_more_freely() -> None:
     assert 0.0 < model.temperatures[1] < model.temperatures[2] <= 1.0
 
 
-# ------------------------------------------------------------------ a separate model for the verdict
 
 
 ENV = {"ARAXY_BASE_URL": "http://127.0.0.1:9/v1", "ARAXY_MODEL": "small", "ARAXY_API_KEY": "k"}
@@ -248,7 +243,6 @@ def test_judge_model_from_the_environment_and_the_flag() -> None:
     assert _load_judge(args, {**ENV, "ARAXY_JUDGE_MODEL": "big"}).name == "bigger"
 
 
-# ------------------------------------------------------------------ leads side by side, calls capped
 
 
 def test_entry_points_are_followed_side_by_side_under_one_call_limit() -> None:
@@ -270,7 +264,7 @@ def test_entry_points_are_followed_side_by_side_under_one_call_limit() -> None:
             return verdict_json("confirmed", [OWN])
         return script(system, user)
 
-    class Slow:  # ScriptedModel answers one call at a time, which would hide the parallelism
+    class Slow:
         name = "slow"
 
         def complete(self, system: str, user: str, **kwargs: Any) -> Completion:
@@ -279,5 +273,5 @@ def test_entry_points_are_followed_side_by_side_under_one_call_limit() -> None:
     for limit, expected_peak in ((1, 1), (2, 2)):
         state.update(now=0, peak=0)
         result = Swarm(Slow(), files={"app.py": APP}, concurrency=limit).scan([unit_of()])
-        assert state["peak"] == expected_peak  # two leads in one unit: parallel, but never over the limit
+        assert state["peak"] == expected_peak
         assert len(result.findings) == 2 and result.errors == []

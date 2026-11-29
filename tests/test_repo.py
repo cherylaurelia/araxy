@@ -140,7 +140,6 @@ def test_hostile_file_names_are_kept_verbatim(tmp_path: Path) -> None:
 
 
 def test_a_python_file_whose_coding_declaration_changes_its_meaning_is_not_reviewed(tmp_path: Path) -> None:
-    # F7: under utf-7, "+AAo-" in what looks like a comment decodes to a new line of live code.
     root = tmp_path / "r"
     root.mkdir()
     (root / "hidden.py").write_bytes(b"# -*- coding: utf_7 -*-\n# ok +AAo-import os\n")

@@ -22,7 +22,6 @@ def make(**overrides: Any) -> Finding:
 def test_same_flaw_by_cwe_and_nearby_lines() -> None:
     a = make()
     lo, hi = min(a.line, a.end_line), max(a.line, a.end_line)
-    # by default the ranges must really overlap: nearness is not sameness
     assert same_flaw(a, make(line=hi, end_line=hi + 5, evidence=[]))
     assert not same_flaw(a, make(line=hi + 1, end_line=hi + 1, evidence=[]))
     assert not same_flaw(a, make(line=hi + 6, end_line=hi + 6, evidence=[]))
@@ -79,7 +78,6 @@ def test_merging_is_transitive_and_order_independent() -> None:
 
 
 def test_the_same_weakness_in_neighbouring_functions_stays_separate() -> None:
-    # get_user, get_order, get_item, get_cart, get_pay: five short functions, five injections
     five = [make(line=n, end_line=n, title=f"SQL injection in f{n}", evidence=[Evidence("app.py", n, f"q{n}")])
             for n in (3, 8, 13, 18, 23)]
     assert [(f.line, f.end_line) for f in sorted(dedupe(five), key=lambda f: f.line)] == [

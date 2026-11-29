@@ -15,7 +15,6 @@ def done(prompt: int = 0, completion: int = 0) -> Completion:
     return Completion(text="{}", prompt_tokens=prompt, completion_tokens=completion)
 
 
-# --- construction ---------------------------------------------------------------------------
 
 
 def test_defaults_are_unlimited_and_empty() -> None:
@@ -58,7 +57,6 @@ def test_zero_tokens_means_no_calls() -> None:
         b.reserve()
 
 
-# --- call limit -----------------------------------------------------------------------------
 
 
 def test_call_limit_allows_exactly_max_calls() -> None:
@@ -70,7 +68,7 @@ def test_call_limit_allows_exactly_max_calls() -> None:
     assert b.exhausted
     with pytest.raises(BudgetExceeded):
         b.reserve()
-    assert b.calls == 3  # a refused reserve is not counted
+    assert b.calls == 3
 
 
 def test_refused_reserve_keeps_refusing() -> None:
@@ -90,7 +88,6 @@ def test_budget_exceeded_is_an_exception_with_message() -> None:
     assert "budget" in str(info.value)
 
 
-# --- token limit ----------------------------------------------------------------------------
 
 
 def test_charge_adds_tokens() -> None:
@@ -118,7 +115,7 @@ def test_token_limit_counts_prompt_plus_completion() -> None:
 def test_charge_over_limit_does_not_raise_but_next_reserve_does() -> None:
     b = Budget(max_tokens=10)
     b.reserve()
-    b.charge(done(1000, 1000))  # the call already happened; record it truthfully
+    b.charge(done(1000, 1000))
     assert b.prompt_tokens == 1000 and b.completion_tokens == 1000
     assert b.exhausted
     with pytest.raises(BudgetExceeded):
@@ -143,7 +140,6 @@ def test_charge_without_reserve_still_counts_tokens() -> None:
     assert b.exhausted
 
 
-# --- hostile token counts -------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -188,7 +184,6 @@ def test_huge_token_counts() -> None:
     assert not b.exhausted
 
 
-# --- cost and summary -----------------------------------------------------------------------
 
 
 def test_cost() -> None:
@@ -225,7 +220,6 @@ def test_summary_is_a_copy() -> None:
     assert b.calls == 0
 
 
-# --- thread safety --------------------------------------------------------------------------
 
 
 def _hammer(b: Budget, attempts: int, tokens: tuple[int, int], barrier: threading.Barrier) -> int:
@@ -274,8 +268,6 @@ def test_threads_count_every_call_when_unlimited() -> None:
 
 
 def test_threads_token_limit_stops_new_calls() -> None:
-    # Each call costs 10 tokens against a 1000 token limit. Calls in flight may overshoot the
-    # limit by at most one charge each, but once it is reached no new reserve succeeds.
     threads, attempts = 24, 200
     b = Budget(max_tokens=1000)
     barrier = threading.Barrier(threads)

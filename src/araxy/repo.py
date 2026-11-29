@@ -13,8 +13,6 @@ from .gitrun import run_git
 from .scope import Scope, ScopeError
 from .types import SourceFile
 
-# extension (lower case, with dot) -> language name. Cover at least: python, javascript,
-# typescript, go, rust, c, cpp, java, kotlin, ruby, php, csharp, swift, scala, shell.
 LANGUAGES: dict[str, str] = {
     ".py": "python", ".pyw": "python",
     ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
@@ -144,7 +142,7 @@ def iter_source_files(
             rel = rel.replace(os.sep, "/")
         language = detect_language(rel)
         if language is None and rel in any_language and PurePosixPath(rel).name.lower() not in _LOCK_FILES:
-            language = "text"  # a changed file of a kind Araxy has no boundaries for: fixed windows
+            language = "text"
         if language is None or not _selected(rel, include, exclude):
             continue
         if rel not in forced and _is_vendored(rel):
@@ -180,10 +178,8 @@ def iter_source_files(
         yield SourceFile(path=rel, language=language, text=text)
 
 
-# Encodings in which every ASCII byte means itself and no byte changes the meaning of the next:
-# Araxy reads files as UTF-8, and under these the code reads the same way.
 _SAFE_ENCODINGS = {"utf-8", "utf-8-sig", "ascii", "latin-1"}
-_CODING = re.compile(rb"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")  # PEP 263
+_CODING = re.compile(rb"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")
 
 
 def _declared_encoding_problem(head: bytes) -> str | None:

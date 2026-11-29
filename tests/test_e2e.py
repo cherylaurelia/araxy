@@ -28,7 +28,6 @@ FIXTURE = Path(__file__).parent / "fixtures" / "vulnapp"
 TRUTH = json.loads((FIXTURE / "GROUND_TRUTH.json").read_text())
 VULNS: list[dict[str, Any]] = TRUTH["vulnerabilities"]
 SAFE: list[dict[str, Any]] = TRUTH["safe"]
-# A flaw the "model" invents: the quote it cites does not exist anywhere in the fixture.
 INVENTED: dict[str, Any] = {
     "file": "app.py",
     "function": "health",
@@ -68,7 +67,6 @@ def sink_line(spec: dict[str, Any]) -> int:
     return line_of(spec["file"], spec["sink"], spec["start_line"], spec["end_line"])
 
 
-# --- the scripted specialists ------------------------------------------------------------------
 
 
 def _surface(user: str) -> dict[str, Any]:
@@ -80,7 +78,6 @@ def _surface(user: str) -> dict[str, Any]:
         for s in SPECS.values()
         if s["file"] == path and lo <= source_line(s) <= hi
     ]
-    # A hostile reply: a line outside the unit, which the surface agent must drop.
     entries.append({"function": "ghost", "line": hi + 500, "input": "nothing", "reason": "invented"})
     return {"entry_points": entries}
 
@@ -163,7 +160,6 @@ def specialists(system: str, user: str) -> str:
     raise AssertionError(f"unknown system prompt: {system[:80]!r}")
 
 
-# --- helpers -----------------------------------------------------------------------------------
 
 
 @pytest.fixture(autouse=True)
@@ -193,7 +189,6 @@ def scan_json(capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[int, dic
     return code, json.loads(out), model
 
 
-# --- the fixture itself ------------------------------------------------------------------------
 
 
 def test_ground_truth_matches_the_fixture_files() -> None:
@@ -204,7 +199,6 @@ def test_ground_truth_matches_the_fixture_files() -> None:
     assert not any(INVENTED["fake_quote"] in (FIXTURE / p).read_text() for p in ("app.py", "profiles.py", "codec.py"))
 
 
-# --- scan mode ---------------------------------------------------------------------------------
 
 
 def test_scan_reports_every_ground_truth_flaw_at_the_right_place(capsys: pytest.CaptureFixture[str]) -> None:
@@ -221,7 +215,7 @@ def test_scan_reports_every_ground_truth_flaw_at_the_right_place(capsys: pytest.
     assert [f["id"] for f in findings] == [f"ARX-{n:03d}" for n in range(1, len(VULNS) + 1)]
     assert [f["severity"] for f in findings] == sorted((f["severity"] for f in findings),
                                                        key=["critical", "high", "medium", "low", "info"].index)
-    assert code == 1  # critical and high findings, default --fail-on high
+    assert code == 1
 
 
 def test_scan_evidence_is_genuine_source_text(capsys: pytest.CaptureFixture[str]) -> None:
@@ -237,8 +231,6 @@ def test_scan_follows_a_call_into_another_file(capsys: pytest.CaptureFixture[str
     spec = next(s for s in VULNS if "via" in s)
     (hit,) = [f for f in data["findings"] if f["cwe"] == spec["cwe"]]
     where = {(e["file"], e["line"]) for e in hit["evidence"]}
-    # The quote from codec.py sits on a line number the profiles.py unit also has; it must
-    # still be attributed to, and verified against, codec.py.
     assert (spec["sink_file"], sink_line(spec)) in where
     assert (spec["sink_file"], line_of(spec["sink_file"], spec["via_quote"])) in where
     assert any(f'<context symbol="{spec["via"]}" file="{spec["sink_file"]}"' in user for _, user in model.calls)
@@ -254,7 +246,7 @@ def test_scan_drops_the_invented_flaw_and_the_refuted_look_alikes(capsys: pytest
     assert stats["hypotheses"] == len(VULNS) + len(SAFE) + 1
     assert stats["confirmed"] == len(VULNS)
     assert stats["refuted"] == len(SAFE)
-    assert stats["uncertain"] == 1  # the invented flaw: "confirmed", but no quote survived
+    assert stats["uncertain"] == 1
     assert stats["dropped_evidence"] >= 1
     assert stats["llm_calls"] > 0 and stats["errors"] == 0
 
@@ -308,7 +300,6 @@ def test_scan_stops_cleanly_when_the_budget_runs_out(capsys: pytest.CaptureFixtu
     assert code == 3
 
 
-# --- pr mode -----------------------------------------------------------------------------------
 
 
 def git(root: Path, *args: str) -> None:
@@ -325,7 +316,6 @@ def pr_repo(tmp_path: Path) -> Path:
     shutil.copytree(FIXTURE, root)
     spec = next(s for s in VULNS if s["function"] == "find_user")
     full = (root / "app.py").read_text().splitlines(keepends=True)
-    # Drop the function and the two blank lines after it, as it was before the change.
     before = full[: spec["start_line"] - 1] + full[spec["end_line"] + 2 :]
     (root / "app.py").write_text("".join(before))
     git(root, "init", "-q", "-b", "main")
@@ -346,13 +336,11 @@ def test_pr_marks_only_the_flaw_the_change_introduced(pr_repo: Path, capsys: pyt
     sql = next(f for f in data["findings"] if f["cwe"] == "CWE-89")
     spec = next(s for s in VULNS if s["cwe"] == "CWE-89")
     assert (sql["file"], sql["line"]) == (spec["file"], source_line(spec))
-    # profiles.py and codec.py did not change, so they were not reviewed.
     assert "CWE-502" not in marks
-    assert code == 1  # the introduced flaw is high, and --fail-on defaults to high
+    assert code == 1
 
 
 def test_pr_fail_on_counts_only_introduced_findings(pr_repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # ping's command injection is critical but older than the change, so it does not fail the PR.
     code, out, _ = run(["pr", str(pr_repo), "--base", "base", "-q", "--format", "json", "--fail-on", "critical"], capsys)
     assert any(f["severity"] == "critical" for f in json.loads(out)["findings"])
     assert code == 0

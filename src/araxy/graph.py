@@ -50,22 +50,17 @@ PROTECTIONS = (
     "bounds-check", "safe-api", "not-outside-input", "not-dangerous", "wrong-hop",
 )
 MAX_HOPS = 8
-MAX_CHAINS_PER_SOURCE = 6  # distinct dangerous lines argued per source
-MAX_PATHS_PER_PAIR = 3  # distinct paths argued per (source line, dangerous line)
+MAX_CHAINS_PER_SOURCE = 6
+MAX_PATHS_PER_PAIR = 3
 MAX_CHAINS = 400
-MAX_STEPS = 200_000  # paths put on the search frontier, over the whole search
-MAX_FRONTIER = 20_000  # open paths for one source
+MAX_STEPS = 200_000
+MAX_FRONTIER = 20_000
 _TEXT = 300
 _NAME = re.compile(r"[A-Za-z_$][\w$]*")
 
-# Operations a model sometimes calls dangerous that this engine does not follow: writing a log line.
 _NOT_A_SINK = re.compile(r"^(?:[\w$]+\.)*(?:log|logger|logging|console|slog|klog|zap)\.[\w$]+$", re.IGNORECASE)
-# Printing to a console is not a sink, except where it writes the page: PHP's echo and print are HTML output.
 _PRINTS = re.compile(r"^(?:print|println|puts|echo)$", re.IGNORECASE)
 
-# A defence "objection" that says protection is missing is the attack's own argument. A negation must
-# sit right next to the protection ("no validation", "not escaped", "nothing checks"), so a defence that
-# negates the attack ("no escaping is needed", "no way around the check", "cannot escape") survives.
 _LACKED = r"(?:validation|sanitis\w+|sanitiz\w+|checks?|checking|escaping|allow-?list\w*|verification|restrictions?|bounds?|protection)"
 _DONE = r"(?:validat\w*|sanitis\w*|sanitiz\w*|check\w*|escaped|escaping|allow-?list\w*|verif\w*|restrict\w*|bound\w*|protect\w*)"
 _QUALIFIERS = r"(?:(?:any|an?|the)\s+(?:(?:form|kind|sort|type)s?\s+of\s+)?)?(?:[\w-]+\s+){0,2}"
@@ -119,11 +114,11 @@ def _store_key(value: str) -> str:
 class Point:
     """One end of a flow: a quoted line, and what it is."""
 
-    kind: str  # FROM_KINDS for the start of a flow, TO_KINDS for its end
-    name: str  # the parameter, the input, the callee, the operation or the store
+    kind: str
+    name: str
     line: int
     quote: str
-    arg: int = -1  # for a call: which argument position the data takes (0-based), -1 unknown
+    arg: int = -1
 
 
 @dataclass(frozen=True)
@@ -145,7 +140,7 @@ class Flow:
     start: Point
     end: Point
     guards: tuple[Guard, ...] = ()
-    verified: bool = False  # both quoted lines are really in the file
+    verified: bool = False
 
     def describe(self) -> str:
         return f"{self.file} {self.function}: {_start_words(self.start)} reaches {_end_words(self.end)} (line {self.end.line})"
@@ -382,9 +377,6 @@ class Chain:
     """A path through the facts: outside input, hop by hop, to a dangerous operation."""
 
     flows: tuple[Flow, ...]
-    # True when the chain starts at a parameter of a function no recorded fact calls: a route
-    # handler, a command dispatched through a table, a public function. That the parameter can
-    # carry outside input is then an assumption, not a verified fact.
     assumed: bool = False
 
     @property
@@ -458,7 +450,7 @@ def link(
                 if 0 <= at < len(nxt.params):
                     if nxt.start.name == nxt.params[at]:
                         out.append(nxt)
-                else:  # position unknown: any parameter of the callee may carry the data
+                else:
                     out.append(nxt)
             return out
         if end.kind == "return":
@@ -469,9 +461,9 @@ def link(
         return []
 
     called = {_last_name(flow.end.name) for flow in flows if flow.end.kind == "call"}
-    chains: dict[tuple[int, ...], Chain] = {}  # by the path's flows
+    chains: dict[tuple[int, ...], Chain] = {}
     pairs: dict[tuple[str, int, str, int], list[Chain]] = {}
-    reached: set[tuple[str, int]] = set()  # sinks some verified path already reaches
+    reached: set[tuple[str, int]] = set()
     nexts: dict[int, list[Flow]] = {}
     cuts = cut if cut is not None else {}
     steps = 0
@@ -485,8 +477,7 @@ def link(
     def explore(source: Flow, assumed: bool) -> bool:
         """False when a limit on the whole search stopped it."""
         nonlocal steps
-        sinks: set[tuple[str, int]] = set()  # dangerous lines this source reaches
-        # breadth-first, so the first path to a sink is a shortest one
+        sinks: set[tuple[str, int]] = set()
         frontier: deque[tuple[Flow, ...]] = deque([(source,)])
         crowded = False
         while frontier:
@@ -497,12 +488,11 @@ def link(
                 if assumed and spot in reached:
                     continue
                 if spot not in sinks and len(sinks) == MAX_CHAINS_PER_SOURCE:
-                    note("sources")  # one more dangerous line than the limit: the rest is not argued
+                    note("sources")
                     return True
                 chain = Chain(path, assumed=assumed)
                 kept = pairs.setdefault(chain.key, [])
                 if len(kept) == MAX_PATHS_PER_PAIR:
-                    # Keep the least guarded paths: a guarded decoy must not crowd out a bare one.
                     note("pairs")
                     worst = max(kept, key=guards)
                     if guards(chain) < guards(worst):
@@ -518,7 +508,7 @@ def link(
                 chains[tuple(map(id, path))] = chain
                 sinks.add(spot)
                 if not assumed:
-                    reached.add(spot)  # only a verified path excuses the assumed ones
+                    reached.add(spot)
                 continue
             if len(path) >= max_hops:
                 continue
@@ -656,14 +646,14 @@ def _chain_code(units: Mapping[str, Unit], chain: Chain) -> str:
 class Objection:
     """A defence node: one reason the chain would not work, tied to a quoted line."""
 
-    hop: int  # 1-based hop it concerns
+    hop: int
     file: str
     line: int
     quote: str
     reason: str
-    kind: str = ""  # one of PROTECTIONS
-    verified: bool = False  # the quoted line is really in the file
-    ruling: str = ""  # "holds" | "bypassed" | "" (not ruled on)
+    kind: str = ""
+    verified: bool = False
+    ruling: str = ""
     why: str = ""
 
 
@@ -749,7 +739,7 @@ Reply with exactly this JSON shape:
             quote, reason = item["quote"].strip(), _text(item["reason"], 400)
             kind = _text(item.get("kind"), 30).lower()
             if not quote or not reason or kind not in PROTECTIONS or _ARGUES_THE_ATTACK.search(reason):
-                continue  # names no kind of protection, or says a protection is missing: not an objection
+                continue
             hop = item.get("hop")
             hop = hop if isinstance(hop, int) and not isinstance(hop, bool) and 1 <= hop <= len(chain.flows) else 0
             flow = chain.flows[hop - 1] if hop else next(
@@ -877,8 +867,6 @@ Reply with exactly this JSON shape:
         if isinstance(confidence, bool) or confidence != confidence:
             confidence = 0.0
         confidence = 1.0 if confidence >= 1 else 0.0 if confidence <= 0 else float(confidence)
-        # The outcome follows from the answers, never from a separate overall impression: a judge
-        # that rules every objection out and still says "does not work" has to say which hop.
         broken = reply.get("broken_hop")
         broken = broken if isinstance(broken, int) and not isinstance(broken, bool) and 1 <= broken <= len(chain.flows) else 0
         missed = reply.get("missed_protection") or {}
@@ -936,7 +924,7 @@ class GraphResult:
     """The scan result, and the graph it was read from."""
 
     result: ScanResult
-    graph: dict[str, Any] = field(default_factory=dict)  # {"nodes": [...], "edges": [...]}
+    graph: dict[str, Any] = field(default_factory=dict)
 
 
 class GraphSwarm:
@@ -977,7 +965,6 @@ class GraphSwarm:
         self.defender = DefenderAgent(_Limited(model, gate), self.budget)
         self.ruling = RulingAgent(_Limited(judge if judge is not None else model, gate), self.budget)
 
-    # -- public ---------------------------------------------------------------------------------
 
     def scan(self, units: Sequence[Unit]) -> GraphResult:
         started = time.monotonic()
@@ -988,8 +975,8 @@ class GraphSwarm:
         by_id = {unit.id: unit for unit in units}
         lock = threading.Lock()
 
-        named: set[str] = set()  # every function some fact reply named, called or not
-        looked: set[str] = set()  # the units a model's reply came back for, in whole or in halves
+        named: set[str] = set()
+        looked: set[str] = set()
 
         def read(unit: Unit, depth: int = 0, root: str = "") -> list[Flow]:
             """The unit's flows; a unit whose facts cannot be read is cut in two and each half read."""
@@ -1002,7 +989,6 @@ class GraphSwarm:
                 exhausted = True
                 return []
             except TooManyFlows as exc:
-                # More flows than one reply may keep: read each half, or keep the first ones and say so.
                 halves = _halves(unit) if depth < 2 else []
                 with lock:
                     named.update(local)
@@ -1044,8 +1030,6 @@ class GraphSwarm:
 
         with ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-facts") as pool:
             flows = settle_starts([flow for found in pool.map(gather, units) for flow in found], named)
-            # Second pass: a flow that stops at a library call, or at a "store" nothing reads, is
-            # a dead end the fact agent can usually follow further when told so.
             repairs = self._dead_ends(flows, named)
             counts["repaired_units"] = len(repairs)
 
@@ -1058,7 +1042,6 @@ class GraphSwarm:
                     exhausted = True
                     return []
                 except TooManyFlows as exc:
-                    # Not split again: the hint is about the whole unit. Keep the first flows and say so.
                     more = exc.flows
                     with lock:
                         errors.append(f"{unit.id}: second reading: {exc}")
@@ -1073,8 +1056,6 @@ class GraphSwarm:
                 return extra
 
             def same(f: Flow) -> tuple[str, str, str, int, int, str, str]:
-                # The start's kind and, for a parameter, its name: a second reading may correct what a
-                # flow starts at, or add another parameter that reaches the same line.
                 return (f.file, f.start.kind, f.start.name if f.start.kind == "param" else "", f.start.line, f.end.line,
                         f.end.kind, _last_name(f.end.name))
 
@@ -1092,7 +1073,7 @@ class GraphSwarm:
         chains = link(solid, cut=cut)
         counts["chains"] = len(chains)
         counts["chains_cut"] = sum(cut.values())
-        for error in cut_errors(cut):  # a search cut short is not a complete review
+        for error in cut_errors(cut):
             errors.append(error)
             self._emit("error", {"unit_id": "", "message": error})
 
@@ -1106,11 +1087,9 @@ class GraphSwarm:
                 for o in ruling["objections"]:
                     if o.verified:
                         checked.append(o)
-                    elif (real := self._verify_objection(o, chain)).verified:  # found by the judge
+                    elif (real := self._verify_objection(o, chain)).verified:
                         checked.append(Objection(real.hop, real.file, real.line, real.quote, o.reason, o.kind, True, o.ruling, o.why))
                 ruling["objections"] = checked
-                # Confirmed only when the verdict and the rulings agree; a judge that calls the
-                # path exploitable while letting an objection stand has not made up its mind.
                 ruling["works"] = (
                     ruling["verdict"] == "exploitable"
                     and not ruling["broken_hop"]
@@ -1150,7 +1129,7 @@ class GraphSwarm:
             elif ruling["verdict"] == "protected" and standing:
                 outcome = "refuted"
             else:
-                outcome = "uncertain"  # low confidence, "unsure", or a verdict its own rulings contradict
+                outcome = "uncertain"
             counts[outcome] += 1
             self._emit("chain", {"unit_id": chain.sink.unit_id, "chain": [f.id for f in chain.flows],
                                  "hops": [f.describe() for f in chain.flows], "assumed": chain.assumed,
@@ -1177,13 +1156,11 @@ class GraphSwarm:
             nodes.append({"id": f"{cid}-outcome", "kind": "outcome", "status": "confirmed", "file": finding.file,
                           "line": finding.line, "text": finding.title})
             edges.append({"from": cid, "to": f"{cid}-outcome"})
-            # Several paths can join one source line to one dangerous line: one confirmed is enough.
             if chain.key not in findings or finding.confidence > findings[chain.key].confidence:
                 findings[chain.key] = finding
             self._emit("finding", {"unit_id": chain.sink.unit_id, "finding": finding, "title": finding.title})
 
         after = self.budget.summary()
-        # "units" counts units a model actually looked at, not ones the budget turned away.
         stats: dict[str, Any] = {"units": len(looked), "units_total": len(units), **counts, "errors": len(errors)}
         for name in ("llm_calls", "prompt_tokens", "completion_tokens"):
             stats[name] = after[name] - before[name]
@@ -1191,7 +1168,6 @@ class GraphSwarm:
         result = ScanResult(findings=list(findings.values()), stats=stats, errors=errors, budget_exhausted=exhausted)
         return GraphResult(result=result, graph={"nodes": nodes, "edges": edges})
 
-    # -- pieces ---------------------------------------------------------------------------------
 
     @staticmethod
     def _dead_ends(flows: Sequence[Flow], named: set[str]) -> dict[str, str]:
@@ -1272,7 +1248,6 @@ class GraphSwarm:
         sink, source = chain.sink, chain.source
         cwe = ruling["cwe"]
         title = ruling["title"] or f"{sink.end.name} reached by {source.start.name}"
-        # Every hop's start, guards and end, so a change inside any hop marks the finding introduced.
         evidence: list[Evidence] = []
         for flow in chain.flows:
             points = [(flow.start.line, flow.start.quote), *((g.line, g.quote) for g in flow.guards), (flow.end.line, flow.end.quote)]
@@ -1301,11 +1276,7 @@ class GraphSwarm:
             title=title,
             cwe=cwe,
             severity=_SEVERITY_BY_CWE.get(cwe, "medium"),  # type: ignore[arg-type]
-            # An assumed entry point is worth a little less than a verified one.
             confidence=ruling["confidence"] * (0.9 if chain.assumed else 1.0),
-            # Reported at the dangerous line, as scanners conventionally do. The flow span below
-            # points at the function the path starts in, so a helper that several routes share
-            # yields one finding per unprotected route, each tied to its own entry point.
             file=sink.file,
             line=sink.end.line,
             end_line=sink.end.line,

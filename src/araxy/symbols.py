@@ -11,7 +11,7 @@ from .types import Snippet, SourceFile
 
 _IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*\Z")
 _LAST_IDENT = re.compile(r"([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:\(\s*\))?\s*\Z")
-_MAX_LINE = 400  # longer lines are skipped: minified or generated, and slow to match
+_MAX_LINE = 400
 
 _N = r"(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)"
 _PY = [re.compile(rf"^\s*(?:async\s+)?(?:def|class)\s+{_N}\s*[(:\[]")]
@@ -21,9 +21,6 @@ _RUBY = [
 ]
 _SHELL_CALL = re.compile(rf"^\s*{_N}\s*\(\s*\)\s*\{{?")
 _SHELL = [re.compile(rf"^\s*function\s+{_N}"), _SHELL_CALL]
-# A method `name(params) {`: the parentheses balance before the `{`. A call that ends in a
-# callback, `connect(opts, function(err) {`, does not. One level of nesting is allowed in the
-# parameters. No run of text can hold a paren, so the closing one is unique and matching is linear.
 _JS_METHOD = re.compile(
     rf"^\s*(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*{_N}\s*"
     rf"\([^;()]*(?:\([^;()]*\)[^;()]*)*\)\s*(?::[^{{;]+)?\{{\s*$"
@@ -53,8 +50,6 @@ _C_FUNC = re.compile(
 _C_LIKE = [
     re.compile(rf"^\s*#\s*define\s+{_N}\("),
     re.compile(rf"^\s*(?:typedef\s+)?(?:struct|union|enum(?:\s+class)?|class)\s+{_N}\s*(?:[:{{]|$|final\b)"),
-    # The name is the whole identifier before the first ';'. Only an identifier's first character
-    # may start the name and it is taken atomically, so a long line fails in linear time.
     re.compile(rf"^\s*typedef\s++[^;]*?(?<![A-Za-z0-9_$])(?>{_N})\s*+;"),
     re.compile(rf"^\s*using\s+{_N}\s*="),
     _C_FUNC,
@@ -69,12 +64,7 @@ _JVM = [
     re.compile(rf"^\s*(?:(?:public|private|protected|override|final|implicit|lazy)\s+)*def\s+{_N}\b"),
     re.compile(rf"^\s*(?:(?:public|private|protected|internal|static|override|final|open|mutating)\s+)*func\s+{_N}\s*[(<]"),
 ]
-# Java and C# declare a method as `Type name(`. Kotlin, Scala and Swift have a keyword for it,
-# and for them `return compute(2)` would read as a type and a name.
 _TYPED_METHOD = [
-    # One modifier, then the type (which may hold more modifiers and spaces) ending in a
-    # non-space, then the name. No two whitespace quantifiers can share a run of spaces, so a
-    # line of spaces fails in linear time, not cubic.
     re.compile(
         rf"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public|private|protected|internal|static|final|abstract|"
         rf"virtual|override|async|unsafe|extern|synchronized|native|sealed|new)\s++"
@@ -112,13 +102,12 @@ _BY_SHAPE = frozenset({_SHELL_CALL, _JS_METHOD, _C_FUNC, *_TYPED_METHOD})
 class _Definition:
     name: str
     file: str
-    line: int  # 0-based index of the definition line
+    line: int
 
 
-# The text before a C/C++ function's `(`: types and qualifiers, then the name.
 _C_HEAD = re.compile(r"[\w\s*&:<>,~]*(?<!\w)(?P<name>[A-Za-z_]\w*)\s*\Z")
 _C_BODY = re.compile(r"\s*(?:(?:const|noexcept|override|final)\s*)*\{")
-_C_WRAP_LINES = 8  # how far a signature may wrap
+_C_WRAP_LINES = 8
 
 
 def _c_signature(lines: list[str], i: int) -> str:
@@ -207,7 +196,7 @@ def _ruby_end(lines: list[str], start: int) -> int:
 def _brace_end(lines: list[str], start: int, limit: int, lifetimes: bool = False) -> int:
     """Where the braces opened at or after `start` balance, ignoring strings and comments roughly."""
     depth = 0
-    parens = 0  # inside the signature's (...), `{}` is a default value or a type, not the body
+    parens = 0
     opened = False
     in_block = False
     for i in range(start, min(len(lines), start + limit)):

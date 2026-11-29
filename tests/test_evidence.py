@@ -32,7 +32,6 @@ def one(text: str, name: str = "app.py") -> dict[str, str]:
     return {name: text}
 
 
-# --- exact and shifted ---------------------------------------------------------------------
 
 
 def test_exact_quote_on_cited_line() -> None:
@@ -112,7 +111,6 @@ def test_cited_line_out_of_range_searches_file() -> None:
     assert verify_evidence(ev("return \"ok\"", 0), FILES).line == 9  # type: ignore[union-attr]
 
 
-# --- normalisation -------------------------------------------------------------------------
 
 
 def test_whitespace_mangled_quote_matches() -> None:
@@ -127,7 +125,6 @@ def test_tabs_in_source_match_spaces_in_quote() -> None:
 
 
 def test_whitespace_inside_tokens_is_not_ignored() -> None:
-    # Collapsing runs of whitespace is fine; inventing whitespace where there is none is not.
     assert verify_evidence(ev("subprocess.run(cmd,shell=True)", 8), FILES) is None
 
 
@@ -166,7 +163,6 @@ def test_case_is_significant() -> None:
     assert verify_evidence(ev("SUBPROCESS.RUN(cmd, shell=True)", 8), FILES) is None
 
 
-# --- multi-line ----------------------------------------------------------------------------
 
 
 def test_multiline_quote_reports_first_non_blank_line() -> None:
@@ -192,7 +188,6 @@ def test_multiline_invented_first_line_fails() -> None:
     assert verify_evidence(ev(quote, 8), FILES) is None
 
 
-# --- invented, short, unknown ---------------------------------------------------------------
 
 
 def test_invented_quote_is_rejected() -> None:
@@ -210,7 +205,7 @@ def test_very_short_quotes_never_match() -> None:
 
 
 def test_four_non_space_characters_is_enough() -> None:
-    assert verify_evidence(ev("x = 1", 13), FILES) is None  # three non-space characters
+    assert verify_evidence(ev("x = 1", 13), FILES) is None
     got = verify_evidence(ev("x = 1\n", 13), one("x = 10\n" * 20))
     assert got is None
     got = verify_evidence(ev("x = 10", 13), one("x = 10\n" * 20))
@@ -245,7 +240,6 @@ def test_empty_file() -> None:
     assert verify_evidence(ev("anything here", 1), {"app.py": ""}) is None
 
 
-# --- hostile input --------------------------------------------------------------------------
 
 
 def test_regex_metacharacters_are_literal() -> None:
@@ -280,7 +274,6 @@ def test_unicode_and_nul_bytes() -> None:
     files = one(text)
     assert verify_evidence(ev("name = 'café'", 1), files).line == 1  # type: ignore[union-attr]
     assert verify_evidence(ev("bad\x00line", 2), files).line == 2  # type: ignore[union-attr]
-    # A visually similar quote with a different code point is not the same code.
     assert verify_evidence(ev("name = 'café'", 1), files) is None
 
 
@@ -289,7 +282,6 @@ def test_returned_quote_is_real_line_not_model_text() -> None:
     assert got == Evidence("app.py", 6, 'name = request.args.get("name")')
 
 
-# --- verify_all -----------------------------------------------------------------------------
 
 
 def test_verify_all_keeps_corrects_and_drops() -> None:
@@ -312,7 +304,7 @@ def test_verify_all_deduplicates_by_corrected_line_first_seen_order() -> None:
     items = [
         ev("shell=True", 8),
         ev('cmd = "ls "', 7),
-        ev("subprocess.run(cmd, shell=True)", 3),  # same line as the first after correction
+        ev("subprocess.run(cmd, shell=True)", 3),
         ev("8| subprocess.run(cmd", 8),
         ev('cmd = "ls " + name', 7),
     ]

@@ -48,7 +48,6 @@ class RecordingModel:
         return Completion(text=self.replies.pop(0), prompt_tokens=3, completion_tokens=5)
 
 
-# ---------------------------------------------------------------- extract_json: normal cases
 
 
 @pytest.mark.parametrize(
@@ -177,7 +176,6 @@ def test_crlf_line_endings() -> None:
     assert extract_json('```json\r\n{"a": 1,\r\n}\r\n```') == {"a": 1}
 
 
-# ---------------------------------------------------------------- extract_json: failures and hostile input
 
 
 @pytest.mark.parametrize(
@@ -257,8 +255,6 @@ def test_hostile_input_is_fast(text: str) -> None:
 
 
 def test_deep_nesting_with_a_few_closers_is_fast() -> None:
-    # The innermost brackets do form a value. Whether the search gets that far before its effort
-    # limit depends on how deep the interpreter's decoder can nest, so only the time is fixed.
     started = time.perf_counter()
     try:
         value = extract_json("[" * 30_000 + "]" * 10)
@@ -273,7 +269,6 @@ def test_large_valid_input() -> None:
     assert len(extract_json(f"prose [{items}] prose")) == 20_000
 
 
-# ---------------------------------------------------------------- validate
 
 SCHEMA = {
     "type": "object",
@@ -367,7 +362,7 @@ def test_minimum_maximum() -> None:
     assert validate(0, {"minimum": 1}) == ["$: 0 is less than the minimum 1"]
     assert validate(1, {"minimum": 1, "maximum": 1}) == []
     assert validate(1.5, {"maximum": 1}) == ["$: 1.5 is greater than the maximum 1"]
-    assert validate(True, {"minimum": 5}) == []  # keyword only applies to numbers
+    assert validate(True, {"minimum": 5}) == []
     assert validate("a", {"minimum": 5}) == []
 
 
@@ -411,7 +406,6 @@ def test_hostile_values_do_not_crash_validate() -> None:
     assert validate({"flows": "\x00" * 10}, SCHEMA) == ["$.flows: expected array, got string"]
 
 
-# ---------------------------------------------------------------- ask_json
 
 SIMPLE = {"type": "object", "required": ["n"], "properties": {"n": {"type": "integer"}}}
 
@@ -548,8 +542,8 @@ def test_answer_found_after_much_bracketed_prose() -> None:
 def test_trailing_comma_locator_handles_both_decoder_styles() -> None:
     from araxy.jsonio import _trailing_comma
 
-    assert _trailing_comma('{"a": 1, }', 7) == 7  # Python 3.13+: points at the comma
-    assert _trailing_comma('{"a": 1, }', 9) == 7  # earlier: points at the bracket
+    assert _trailing_comma('{"a": 1, }', 7) == 7
+    assert _trailing_comma('{"a": 1, }', 9) == 7
     assert _trailing_comma("[1, 2]", 2) is None
     assert _trailing_comma("[1 ]", 3) is None
     assert _trailing_comma("[1,", 3) is None

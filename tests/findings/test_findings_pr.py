@@ -84,18 +84,14 @@ def _function(name: str, steps: int = 88) -> str:
     return f"def {name}(x):\n" + "".join(f"    x = x + {i}\n" for i in range(steps)) + "    return x\n"
 
 
-# ------------------------------------------------------------------------------------------------
 
 
 def test_P1_deleted_line_outside_every_unit_is_still_shown(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """ARAXY_ARCHITECTURE.md: 'The spotter reads one changed unit. ... deleted lines are listed above the code.'"""
     a, b = _function("a"), _function("b")
     scenarios = {
-        # the deleted statement stood in the blank gap between two units
         "gap between units": ("register_deleted_gap_marker(a)", a + "\n\nregister_deleted_gap_marker(a)\n\n\n" + b, a + "\n\n\n" + b),
-        # it was the first line of the file, and the first unit starts below it
         "start of file": ("import deleted_start_marker", "import deleted_start_marker\n\n\n" + a + "\n\n\n" + b, "\n\n" + a + "\n\n\n" + b),
-        # it was after the last unit, with blank lines left behind
         "end of file": ("deleted_end_marker()", a + "\n\n\n" + b + "\n\n\n\nif x:\n    deleted_end_marker()\n", a + "\n\n\n" + b + "\n\n\n\n"),
     }
     never_shown = []

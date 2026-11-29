@@ -65,7 +65,6 @@ def run(replies: list[str], unit: Unit = UNIT, flow: Flow = FLOW, context: tuple
     return HypothesisAgent(model).run(unit, flow, context), model
 
 
-# --- the prompt and schema ------------------------------------------------------------------
 
 
 def test_system_prompt_is_short_and_states_the_job_first() -> None:
@@ -102,7 +101,6 @@ def test_agent_name() -> None:
     assert HypothesisAgent.name == "hypothesis"
 
 
-# --- what the model is shown ----------------------------------------------------------------
 
 
 def test_user_message_holds_numbered_code_and_flow() -> None:
@@ -157,7 +155,7 @@ def test_hostile_flow_text_is_flattened_to_one_line() -> None:
     lines = text.splitlines()
     assert lines[0] == "<flow>" and lines[-1] == "</flow>"
     assert len(lines) == 7
-    assert text.count("</flow>") == 1  # the forged one is mid-line with its brackets defanged
+    assert text.count("</flow>") == 1
     assert "\u2039/flow\u203a" in text and "\u2039/code\u203a" in text
     assert all(len(line) < 1000 for line in lines)
 
@@ -176,7 +174,6 @@ def test_no_context_means_no_context_block() -> None:
     assert "<context" not in model.calls[0][1]
 
 
-# --- interpreting replies -------------------------------------------------------------------
 
 
 def test_vulnerable_reply_becomes_hypothesis() -> None:
@@ -258,7 +255,6 @@ def test_extra_keys_are_ignored() -> None:
     assert "should never be used" not in repr(hypothesis)
 
 
-# --- retries and errors ---------------------------------------------------------------------
 
 
 def test_one_invalid_reply_then_valid_reply_works() -> None:
@@ -304,7 +300,6 @@ def test_budget_errors_propagate_before_any_call() -> None:
     assert model.calls == []
 
 
-# --- CWE normalisation ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

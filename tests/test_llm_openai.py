@@ -25,8 +25,8 @@ class Reply:
     status: int = 200
     body: bytes | str | dict[str, Any] = b""
     headers: dict[str, str] = field(default_factory=dict)
-    hang: bool = False  # never answer (until the test ends)
-    drop: bool = False  # close the connection without a response
+    hang: bool = False
+    drop: bool = False
 
 
 @dataclass
@@ -136,7 +136,6 @@ def assert_no_secret(exc: BaseException) -> None:
         assert SECRET not in str(arg)
 
 
-# --- success and request shape -------------------------------------------------------------
 
 
 def test_success_returns_text_and_sends_expected_request(server: FakeServer) -> None:
@@ -201,7 +200,6 @@ def test_usage_parsing(server: FakeServer, usage: Any, expected: tuple[int, int]
     assert (result.prompt_tokens, result.completion_tokens) == expected
 
 
-# --- auth header ---------------------------------------------------------------------------
 
 
 def test_auth_header_sent_when_key_given(server: FakeServer) -> None:
@@ -223,7 +221,6 @@ def test_repr_hides_key(server: FakeServer) -> None:
     assert SECRET not in repr(model)
 
 
-# --- json_mode -----------------------------------------------------------------------------
 
 
 def test_json_mode_sends_response_format(server: FakeServer) -> None:
@@ -295,7 +292,6 @@ def test_fallback_is_thread_safe(server: FakeServer) -> None:
     assert "response_format" not in server.seen[-1].body
 
 
-# --- retries -------------------------------------------------------------------------------
 
 
 def test_retry_on_429_honours_retry_after(server: FakeServer) -> None:
@@ -401,7 +397,6 @@ def test_redirect_is_not_followed(server: FakeServer) -> None:
         other.close()
 
 
-# --- network errors and timeouts -----------------------------------------------------------
 
 
 def _closed_port() -> int:
@@ -444,7 +439,6 @@ def test_timeout_then_success(server: FakeServer) -> None:
     assert model.complete("s", "u").text == "fine now"
 
 
-# --- malformed bodies ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -481,7 +475,6 @@ def test_empty_content_string_is_valid(server: FakeServer) -> None:
     assert model.complete("s", "u").text == ""
 
 
-# --- the key never leaks -------------------------------------------------------------------
 
 
 def test_key_echoed_in_error_body_is_redacted(server: FakeServer) -> None:
@@ -519,7 +512,6 @@ def test_key_echoed_in_null_content_is_redacted(server: FakeServer) -> None:
     assert_no_secret(info.value)
 
 
-# --- construction and from_env -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("url", ["", "ftp://host/v1", "file:///etc/passwd", "host/v1", "http://"])
@@ -579,7 +571,6 @@ def test_from_env_defaults_to_os_environ(monkeypatch: pytest.MonkeyPatch) -> Non
     assert OpenAICompatModel.from_env().name == "os-model"
 
 
-# --- Retry-After parsing -------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -594,7 +585,6 @@ def test_parse_retry_after_past_date_is_zero() -> None:
     assert _parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT") == 0.0
 
 
-# --- thinking models, provider switches and certificates ----------------------------------------
 
 
 def choice(content: Any, finish: str = "stop", **message: Any) -> Reply:
@@ -636,7 +626,7 @@ def test_extra_body_and_headroom_go_into_every_request(server: FakeServer) -> No
     body = server.seen[0].body
     assert body["reasoning"] == {"enabled": False}
     assert body["max_tokens"] == 600
-    assert body["temperature"] == 0.0  # the request's own fields win over extra_body
+    assert body["temperature"] == 0.0
     assert body["model"] == "test-model" or body["model"]
 
 
@@ -698,7 +688,6 @@ def test_tls_context_uses_the_system_bundle_when_python_has_none(monkeypatch: py
     monkeypatch.setattr(llm_openai, "_CA_BUNDLES", (str(tmp_path / "missing.pem"), str(bundle)))
     llm_openai._tls_context()
     assert loaded == [str(bundle)]
-    # a Python that knows a CA store is left alone
     loaded.clear()
     Paths.cafile = "/somewhere"  # type: ignore[assignment]
     llm_openai._tls_context()

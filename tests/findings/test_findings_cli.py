@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCORE_PY = REPO_ROOT / "bench" / "score.py"
 
 VULNERABLE = "import os\n\ndef run(cmd):\n    os.system(cmd)\n"
-FLAW = (3, 4, [(3, "def run(cmd):"), (4, "os.system(cmd)")])  # entry line, sink line, quoted lines
+FLAW = (3, 4, [(3, "def run(cmd):"), (4, "os.system(cmd)")])
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +48,6 @@ def isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(home / ".gitconfig"))
 
 
-# --- helpers -----------------------------------------------------------------------------------
 
 
 def write(root: Path, rel: str, text: str) -> Path:
@@ -98,9 +97,8 @@ def run_cli(argv: list[str], capsys: pytest.CaptureFixture[str], model: Any = No
     return code, captured.out, captured.err
 
 
-# --- L1 ----------------------------------------------------------------------------------------
 
-_URI_REFERENCE = re.compile(r"^(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*$")  # RFC 3986, no "?" or "#" in a path
+_URI_REFERENCE = re.compile(r"^(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*$")
 
 
 def test_L1_sarif_uri_is_a_percent_encoded_reference_for_awkward_file_names(
@@ -133,7 +131,6 @@ def test_L1_sarif_uri_is_a_percent_encoded_reference_for_awkward_file_names(
     assert not problems, "\n".join(problems)
 
 
-# --- L2 ----------------------------------------------------------------------------------------
 
 
 def _judge_models(monkeypatch: pytest.MonkeyPatch, project: Path, argv_extra: list[str]) -> tuple[int, dict[str, set[str]]]:
@@ -160,12 +157,12 @@ def test_L2_judge_uses_the_model_flag_when_no_judge_model_is_named(
     monkeypatch.setenv("ARAXY_JUDGE_EXTRA_BODY", '{"reasoning": {"enabled": true}}')
     flags = ["--model", "flag-model", "--base-url", "http://127.0.0.1:9/v1"]
 
-    code, served = _judge_models(monkeypatch, project, flags)  # no ARAXY_MODEL in the environment
+    code, served = _judge_models(monkeypatch, project, flags)
     capsys.readouterr()
     assert code == 0, "the judge could not be built although --model and --base-url were given"
     assert served["skeptic"] == {"flag-model"}
 
-    monkeypatch.setenv("ARAXY_MODEL", "env-model")  # now the environment names a different model
+    monkeypatch.setenv("ARAXY_MODEL", "env-model")
     code, served = _judge_models(monkeypatch, project, flags)
     capsys.readouterr()
     assert code == 0
@@ -173,7 +170,6 @@ def test_L2_judge_uses_the_model_flag_when_no_judge_model_is_named(
     assert served["skeptic"] == {"flag-model"}, "the judge ignored --model and used ARAXY_MODEL"
 
 
-# --- L3 ----------------------------------------------------------------------------------------
 
 
 def test_L3_output_into_a_missing_directory_is_refused_before_any_model_call(
@@ -190,7 +186,6 @@ def test_L3_output_into_a_missing_directory_is_refused_before_any_model_call(
     assert "report.md" in err, f"the error does not name the path the user gave: {err!r}"
 
 
-# --- L4 ----------------------------------------------------------------------------------------
 
 
 def _headline_blocks(md: str) -> list[str]:
@@ -217,7 +212,6 @@ def test_L4_markdown_does_not_declare_a_clean_scan_when_it_was_incomplete(
     assert "No vulnerabilities found." not in _headline_blocks(out)
 
 
-# --- L5 ----------------------------------------------------------------------------------------
 
 
 def _three_files_one_changed(tmp_path: Path) -> Path:
@@ -249,7 +243,6 @@ def test_L5_pr_dry_run_lists_and_counts_only_the_changed_files(tmp_path: Path, c
     assert counts and all(n == 1 for n in counts), f"the text plan counts files that will not be reviewed: {out!r}"
 
 
-# --- L6 ----------------------------------------------------------------------------------------
 
 _LIST_MARKER = re.compile(r"^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:\s|$)")
 
@@ -272,7 +265,6 @@ def test_L6_markdown_evidence_file_label_cannot_start_a_list(tmp_path: Path) -> 
     assert not block_starts, f"these lines render as list items: {block_starts}"
 
 
-# --- L7, L8 ------------------------------------------------------------------------------------
 
 
 def _bench_apps(tmp_path: Path, names: list[str], *, safe: int = 0) -> Path:
@@ -302,7 +294,7 @@ def test_L7_score_counts_an_app_without_a_report_as_missed(tmp_path: Path) -> No
     apps = _bench_apps(tmp_path, ["app-one", "app-two"])
     results = tmp_path / "results"
     results.mkdir()
-    (results / "app-one.json").write_text(json.dumps({"findings": [FOUND_FLAW], "stats": {}, "errors": []}))  # app-two has no report
+    (results / "app-one.json").write_text(json.dumps({"findings": [FOUND_FLAW], "stats": {}, "errors": []}))
     total = next(line for line in _score(results, apps).splitlines() if line.startswith("TOTAL"))
     match = re.search(r"found\s+(\d+)\s*/\s*(\d+)", total)
     assert match, total
@@ -314,7 +306,7 @@ def test_L8_score_counts_distinct_look_alikes_flagged(tmp_path: Path) -> None:
     apps = _bench_apps(tmp_path, ["app-one"], safe=2)
     results = tmp_path / "results"
     results.mkdir()
-    on_one_look_alike = [{"file": "app.py", "line": 10 + i, "end_line": 10 + i, "cwe": "CWE-0"} for i in range(3)]  # all inside ok_0
+    on_one_look_alike = [{"file": "app.py", "line": 10 + i, "end_line": 10 + i, "cwe": "CWE-0"} for i in range(3)]
     (results / "app-one.json").write_text(json.dumps({"findings": [FOUND_FLAW, *on_one_look_alike], "stats": {}, "errors": []}))
     total = next(line for line in _score(results, apps).splitlines() if line.startswith("TOTAL"))
     match = re.search(r"(\d+)\s+(?:of|/)\s+(\d+)\s+look-alikes?\s+flagged", total)
@@ -322,7 +314,6 @@ def test_L8_score_counts_distinct_look_alikes_flagged(tmp_path: Path) -> None:
     assert (match.group(1), match.group(2)) == ("1", "2"), f"one look-alike was flagged three times: {total!r}"
 
 
-# --- L9 ----------------------------------------------------------------------------------------
 
 
 def test_L9_report_says_when_max_comments_dropped_confirmed_defects(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -112,7 +112,6 @@ def test_full_pipeline_finds_both_flaws() -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     s, model = swarm(Script(), on_event=lambda k, d: events.append((k, d)))
     result = s.scan(units())
-    # Both are high; run's verdict is more confident (0.9 against 0.8), so it ranks first.
     assert [(f.id, f.title, f.file, f.line) for f in result.findings] == [
         ("ARX-001", "Command injection in run", "app.py", line_of("app.py", "os.system")),
         ("ARX-002", "Command injection in proxy", "app.py", line_of("app.py", "return shell")),
@@ -175,7 +174,6 @@ def test_one_failing_unit_does_not_stop_the_scan() -> None:
     assert result.findings == []
     (error,) = result.errors
     assert error.startswith("app.py:") and "JSON" in error
-    # the failed unit is an error, not a reviewed unit
     assert result.stats["errors"] == 1
     assert result.stats["units"] == len(units()) - 1 and result.stats["units_total"] == len(units())
     assert [d["message"] for k, d in events if k == "error"] == [error]
@@ -228,7 +226,6 @@ def test_model_errors_raised_directly_are_per_unit() -> None:
     assert all("server down" in e for e in result.errors)
 
 
-# --- review fixes -------------------------------------------------------------------------------
 
 
 def test_an_unexpected_exception_in_one_unit_does_not_discard_the_scan() -> None:
@@ -248,7 +245,6 @@ def test_an_unexpected_exception_in_one_unit_does_not_discard_the_scan() -> None
 
 
 def test_budget_running_out_at_the_reporter_keeps_the_confirmed_finding() -> None:
-    # surface, tracer, hypothesis, sceptic: four calls; the reporter would be the fifth
     s, model = swarm(Script(), budget=Budget(max_calls=4), concurrency=1)
     result = s.scan(units())
     assert len(model.calls) == 4
@@ -277,7 +273,6 @@ def test_a_finding_whose_evidence_is_all_in_another_file_points_at_that_file() -
     proxy = next(f for f in result.findings if f.title == "Command injection in proxy")
     assert (proxy.file, proxy.line) == ("helpers.py", line_of("helpers.py", "subprocess.run("))
     assert proxy.line <= len(FILES[proxy.file].splitlines())
-    # the flow itself still runs through the unit that was reviewed
     assert proxy.flow_file == "app.py" and proxy.flow_line == line_of("app.py", 'args["t"]')
 
 
@@ -289,7 +284,6 @@ def test_findings_carry_the_span_from_entry_point_to_sink() -> None:
 
 
 def test_entry_points_past_the_cap_make_the_scan_incomplete() -> None:
-    # F22: entry points the surface step cuts off must not pass for a complete review.
     inner = Script()
     line = line_of("app.py", 'args["cmd"]')
 

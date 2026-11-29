@@ -34,9 +34,9 @@ def same_flaw(a: Finding, b: Finding, *, line_slack: int = 0) -> bool:
     """
     if a.file != b.file:
         return False
-    if a.category and b.category:  # both from the bug review: one comment per line
+    if a.category and b.category:
         return a.line == b.line
-    if a.category or b.category:  # the same defect seen by both lines of specialists
+    if a.category or b.category:
         bug, flaw = (a, b) if a.category else (b, a)
         lo, hi = _span(flaw)
         return lo <= bug.line <= hi
@@ -114,7 +114,6 @@ def dedupe(findings: Sequence[Finding]) -> list[Finding]:
 
 def _merge_pass(findings: Sequence[Finding]) -> list[Finding]:
     """One round of merging every group of findings that `same_flaw` links, ranked."""
-    # Union-find over the pairwise relation, so A~B and B~C merge all three.
     parent = list(range(len(findings)))
 
     def root(i: int) -> int:
@@ -132,7 +131,6 @@ def _merge_pass(findings: Sequence[Finding]) -> list[Finding]:
         groups.setdefault(root(i), []).append(f)
     merged: list[Finding] = []
     for members in groups.values():
-        # Merge in a fixed order so the result does not depend on input order.
         ordered = rank(members)
         current = replace(ordered[0], evidence=list(ordered[0].evidence), trace=list(ordered[0].trace))
         for other in ordered[1:]:

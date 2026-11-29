@@ -9,8 +9,6 @@ from pathlib import Path
 from .gitrun import run_git
 from .types import Finding, Unit
 
-# repo-relative path of a file as it is AFTER the change -> its added or modified line ranges
-# (1-based, inclusive, sorted, merged). Deleted files do not appear.
 ChangedLines = dict[str, list[tuple[int, int]]]
 
 _HUNK = re.compile(r"^@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@")
@@ -84,13 +82,13 @@ def parse_unified_diff(
     stood before.
     """
     raw: dict[str, list[tuple[int, int]]] = {}
-    current: str | None = None  # new path of the file being read; None while skipping it
-    git_prefixed: bool | None = None  # from the `diff --git` header, when there is one
+    current: str | None = None
+    git_prefixed: bool | None = None
     old_path: str | None = None
-    old_left = new_left = 0  # lines of the current hunk still to read, on each side
-    new_no = 0  # line number in the new file of the next new-side line
-    run_start = 0  # first line of the current run of "+" lines, 0 when not in a run
-    gap = 0  # new-file line that follows removed lines not (yet) replaced by a "+" line, else 0
+    old_left = new_left = 0
+    new_no = 0
+    run_start = 0
+    gap = 0
 
     def close_run() -> None:
         nonlocal run_start
@@ -110,7 +108,7 @@ def parse_unified_diff(
             if tag == "\\":
                 continue
             if tag == "+" and new_left > 0:
-                gap = 0  # the removed lines were replaced; the "+" lines mark the spot
+                gap = 0
                 if not run_start:
                     run_start = new_no
                 new_no += 1
@@ -129,7 +127,7 @@ def parse_unified_diff(
                 new_left -= 1
                 new_no += 1
                 continue
-            old_left = new_left = 0  # malformed or truncated hunk: read this line as a header
+            old_left = new_left = 0
         close_run()
         close_gap()
         if line.startswith("diff --git "):
@@ -161,9 +159,9 @@ def parse_unified_diff(
             new_no = int(match.group(3))
             if new_left and not new_no:
                 new_left = 0
-                continue  # new lines cannot start at line 0
+                continue
             if not new_left:
-                new_no += 1  # "+N,0" names the line BEFORE the removed lines
+                new_no += 1
             old_left = int(match.group(2) or "1")
     close_run()
     close_gap()
@@ -194,9 +192,9 @@ def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
-        "--submodule=short",  # never diff inside a submodule: that runs git with its own config
-        "--no-renames",  # a moved file is new code here: a rename must not hide its lines
-        "--text",  # a checked-in .gitattributes ("*.py -diff") must not hide a file as "binary"
+        "--submodule=short",
+        "--no-renames",
+        "--text",
         "--no-relative",
         "--src-prefix=a/",
         "--dst-prefix=b/",

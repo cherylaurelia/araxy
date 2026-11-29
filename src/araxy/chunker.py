@@ -22,9 +22,7 @@ _ALIASES = {
     "tsx": "typescript", "c++": "cpp", "cxx": "cpp", "cc": "cpp", "hpp": "cpp", "h": "c",
     "c#": "csharp", "cs": "csharp", "rs": "rust", "golang": "go", "kt": "kotlin", "kts": "kotlin",
 }
-_MAX_NESTING = 8  # how many containers deep (namespace > class > inner class...) cutting may descend
-# The longest a unit's text may be. Without it one 300 KB line makes one unit, and a model server
-# that cuts long prompts short could return a clean answer for code it never read.
+_MAX_NESTING = 8
 _MAX_UNIT_CHARS = 24_000
 
 
@@ -42,7 +40,6 @@ class _Block:
     inner: tuple[int, int, int] | None = None
 
 
-# finder(lo, hi, level) -> the definitions at nesting `level` inside lines lo..hi, in order
 _Finder = Callable[[int, int, int], list[_Block]]
 
 
@@ -93,7 +90,7 @@ def chunk_file(
     units: list[Unit] = []
     seen: dict[tuple[int, int], int] = {}
     for start, end, name, text in _cap_chars(lines, blank, _pack(segments, blank, max_lines, overlap), max_chars):
-        part = seen.get((start, end), -1) + 1  # windows of one long line share their lines, not their id
+        part = seen.get((start, end), -1) + 1
         seen[(start, end)] = part
         units.append(Unit(file=source.path, language=source.language, start_line=start + 1, end_line=end + 1,
                           text=text, name=name, part=part))
@@ -137,8 +134,6 @@ def enclosing_definition(unit: Unit, line: int) -> tuple[int, int, str] | None:
     return unit.start_line + found.start, unit.start_line + found.end, found.name
 
 
-# ---------------------------------------------------------------------------------------------
-# Language-independent assembly
 
 
 def _canonical_language(language: str) -> str:
@@ -173,7 +168,7 @@ def _cover(
     pos = lo
     for block in blocks:
         if block.start < pos or block.end > hi or block.start > block.end:
-            continue  # defensive: a finder must never make coverage overlap or leave the range
+            continue
         if block.start > pos:
             segments.append((pos, block.start - 1, ""))
         children: list[_Block] = []
@@ -264,7 +259,7 @@ def _cap_chars(
 
     step = max_chars - max_chars // 8
     for start, end, name in spans:
-        low, size = start, -1  # the lines low..i-1 waiting to become a unit, and their text's length
+        low, size = start, -1
         for i in range(start, end + 1):
             length = len(lines[i])
             if low < i and size + 1 + length > max_chars:
@@ -273,7 +268,6 @@ def _cap_chars(
             if length <= max_chars:
                 size += 1 + length
                 continue
-            # One line too long for a unit: windows over it, the last one ending at its end.
             line = lines[i]
             for at in range(0, length, step):
                 window = line[at : at + max_chars] if at + max_chars < length else line[-max_chars:]
@@ -291,8 +285,6 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-# ---------------------------------------------------------------------------------------------
-# Python
 
 _PY_DEF = re.compile(r"(async\s+def|def|class)\s+([A-Za-z_]\w*)")
 
@@ -330,7 +322,7 @@ def _python_statement_starts(lines: list[str]) -> list[bool]:
                 continue
             i += 1
         if quote is not None and len(quote) == 1 and not line.endswith("\\"):
-            quote = None  # an unterminated one-line string ends with its line
+            quote = None
         continued = not comment and quote is None and line.endswith("\\")
     return starts
 
@@ -347,7 +339,6 @@ def _python_finder(lines: list[str]) -> _Finder:
             if starts[i] and lines[i].strip() and not lines[i].lstrip().startswith("#")
             and _indent(lines[i]) <= indent
         ]
-        # (group start, anchor line, def match or None); decorators join the definition below them
         items: list[tuple[int, int, re.Match[str] | None]] = []
         pending: int | None = None
         for a in anchors:
@@ -390,13 +381,9 @@ def _python_finder(lines: list[str]) -> _Finder:
     return find
 
 
-# ---------------------------------------------------------------------------------------------
-# Ruby
 
 _RUBY_START = re.compile(r"(def|class|module)\b\s*(?:self\.)?([^\s(;<]*)")
-_RUBY_DO = re.compile(r"\bdo(?:\s*\|[^|]*\|)?$")  # applied to the end of a right-stripped line
-# Header patterns only ever need the start (or, for a Ruby `do`, the end) of a line. Matching is
-# limited to this many characters, so one enormous line cannot make any pattern slow.
+_RUBY_DO = re.compile(r"\bdo(?:\s*\|[^|]*\|)?$")
 _MATCH_CHARS = 400
 _RUBY_ONE_LINE = re.compile(r"[;\s]end\s*$")
 _RUBY_ENDLESS = re.compile(r"def\s+[\w.?!]+(?:\([^)]*\)\s*=|\s+=)(?![=~])")
@@ -496,19 +483,17 @@ def _ruby_finder(lines: list[str]) -> _Finder:
     return find
 
 
-# ---------------------------------------------------------------------------------------------
-# Brace languages
 
 
 @dataclass(frozen=True, slots=True)
 class _Line:
     """What the brace lexer learned about one line."""
 
-    depth: int  # brace depth at the start of the line
-    end_depth: int  # brace depth at the end of the line
-    peak: int  # deepest brace depth reached on the line
-    code: str  # the line without comments, string contents elided to "", stripped
-    directive: bool  # a C preprocessor line (its braces are not counted)
+    depth: int
+    end_depth: int
+    peak: int
+    code: str
+    directive: bool
 
 
 _CHAR_LITERAL = re.compile(r"'(?:\\(?:u\{[0-9A-Fa-f]{1,6}\}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|.)|[^\\'])'")
@@ -532,8 +517,8 @@ def _regex_ends(line: str) -> list[int | None]:
     '/' instead costs time quadratic in the line's length on a line like '/[/[/[...'.
     """
     n = len(line)
-    outside: list[int | None] = [None] * (n + 2)  # scanning from j, not in a [...] class
-    inside: list[int | None] = [None] * (n + 2)  # scanning from j, in a class
+    outside: list[int | None] = [None] * (n + 2)
+    inside: list[int | None] = [None] * (n + 2)
     for j in range(n - 1, -1, -1):
         ch = line[j]
         if ch == "\\":
@@ -555,19 +540,19 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
     js = language in ("javascript", "typescript")
     nested_comments = language in ("rust", "swift", "kotlin", "scala")
     directives = language in ("c", "cpp", "csharp")
-    quote_strings = js or language == "php"  # ' delimits strings rather than char literals
+    quote_strings = js or language == "php"
     multiline_plain = language in ("rust", "php")
     triple = _TRIPLE_QUOTE_ESCAPES.get(language)
     out: list[_Line] = []
     depth = 0
     comment = 0
-    string: tuple[str, bool, bool] | None = None  # (terminator, backslash escapes, may span lines)
-    templates: list[int] = []  # brace depth inside each open JavaScript `${ ... }`
+    string: tuple[str, bool, bool] | None = None
+    templates: list[int] = []
     directive_continues = False
-    heredoc: str | None = None  # the label that ends the PHP heredoc or nowdoc we are inside
-    html = False  # PHP: after `?>`, until the next `<?php`
-    parens = 0  # JavaScript: open `(`
-    params_at = 0  # JavaScript: `parens` just inside a `function (...)` parameter list, else 0
+    heredoc: str | None = None
+    html = False
+    parens = 0
+    params_at = 0
     for line in lines:
         i = 0
         if heredoc is not None:
@@ -583,7 +568,7 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
             continue
         start = peak = depth
         code: list[str] = []
-        regex_ends: list[int | None] | None = None  # worked out at the line's first possible regex
+        regex_ends: list[int | None] | None = None
         n = len(line)
         while i < n:
             ch = line[i]
@@ -628,7 +613,7 @@ def _lex_braces(lines: list[str], language: str) -> list[_Line]:
             if ch == "#" and language == "php" and not line.startswith("#[", i):
                 break
             if params_at and not templates and ch in "{}":
-                pass  # a pattern, type or default value in the parameters, not a block
+                pass
             elif ch == "{":
                 if templates:
                     templates[-1] += 1
@@ -738,7 +723,7 @@ def _brace_name(header: str, language: str) -> tuple[str, bool]:
     header = header[:_MATCH_CHARS]
     container = _CONTAINER.search(header) is not None or header.startswith('extern ""')
     if language in ("c", "cpp") and "(" in header:
-        container = False  # `struct node *make(int v) {` is a function returning a struct
+        container = False
     if language == "rust":
         impl = _IMPL_FOR.search(header) or _IMPL.search(header)
         if impl:
@@ -756,7 +741,7 @@ def _brace_name(header: str, language: str) -> tuple[str, bool]:
 
 def _is_attribute(code: str, language: str) -> bool:
     if code.startswith("#!["):
-        return False  # a Rust inner attribute belongs to the whole file
+        return False
     return code.startswith(("@", "#[")) or (language == "csharp" and code.startswith("[") and code.endswith("]"))
 
 
@@ -773,7 +758,7 @@ def _brace_finder(lines: list[str], language: str) -> _Finder:
             if prev.directive or not text or prev.depth != level or prev.end_depth != level or text[-1] in ";}":
                 break
             if text[-1] in ",({" or current[:1] in "{)":
-                head -= 1  # a parameter list or a lone brace: the declaration plainly goes on
+                head -= 1
                 continue
             if _DEF_START.match(current):
                 break

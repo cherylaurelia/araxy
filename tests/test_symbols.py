@@ -152,8 +152,6 @@ def test_unknown_or_bad_names(index: SymbolIndex, name: str) -> None:
 
 
 def test_len_counts_definitions(index: SymbolIndex) -> None:
-    # helper Store get fetch | COPY copy_name packet size_type main | run handler Router route
-    # | Serve Handle Server | Users find
     assert len(index) == 18
     assert len(SymbolIndex([])) == 0
 
@@ -208,10 +206,10 @@ def test_hostile_long_lines_are_fast() -> None:
 @pytest.mark.parametrize(
     ("language", "line"),
     [
-        ("java", "public" + " " * 394),  # F6: modifier, then a run of spaces
+        ("java", "public" + " " * 394),
         ("csharp", "public static" + " " * 380 + "x;"),
-        ("kotlin", "a b() throws" + " " * 385 + "x;"),  # F6: the throws clause
-        ("c", "typedef" + " " * 131 + "a$" * 131),  # F8: a word boundary at every character
+        ("kotlin", "a b() throws" + " " * 385 + "x;"),
+        ("c", "typedef" + " " * 131 + "a$" * 131),
     ],
 )
 def test_crafted_400_character_lines_index_in_linear_time(language: str, line: str) -> None:

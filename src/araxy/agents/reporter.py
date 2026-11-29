@@ -132,8 +132,6 @@ Reply with exactly this JSON shape:
             lines = [e.line for e in verdict.evidence if e.file == file]
         if not lines:
             lines = [flow.sink_line if _sink_is_in(unit, flow.sink, flow.sink_line) else unit.start_line]
-        # The flow's extent in the unit: entry point, sink (when the unit holds it) and the
-        # evidence quoted from the unit's file.
         inside = [entry.line] if unit.start_line <= entry.line <= unit.end_line else []
         if _sink_is_in(unit, flow.sink, flow.sink_line):
             inside.append(flow.sink_line)

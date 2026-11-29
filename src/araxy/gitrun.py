@@ -12,7 +12,6 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-# Settings from the command line override the repository's own config.
 _HARDENING: tuple[str, ...] = (
     "-c", "core.fsmonitor=false",
     "-c", "core.hooksPath=/dev/null",
@@ -20,10 +19,6 @@ _HARDENING: tuple[str, ...] = (
     "-c", "safe.bareRepository=explicit",
     "-c", "protocol.file.allow=never",
     "-c", "protocol.ext.allow=never",
-    # No transport at all: Araxy never fetches, and a lazy fetch in a partial clone would run the
-    # repository's own ssh command or credential helper on git older than 2.45, which ignores
-    # GIT_NO_LAZY_FETCH. A per-protocol key in the repository config beats protocol.allow, so
-    # each one is set too.
     "-c", "protocol.allow=never",
     "-c", "protocol.ssh.allow=never",
     "-c", "protocol.git.allow=never",
@@ -32,8 +27,6 @@ _HARDENING: tuple[str, ...] = (
     "-c", "core.sshCommand=false",
     "-c", "credential.helper=",
     "-c", "core.askPass=false",
-    # A submodule's inline diff runs git again inside the submodule, without --no-ext-diff, so
-    # the submodule's own config could name an external diff command.
     "-c", "diff.submodule=short",
 )
 
@@ -49,7 +42,7 @@ def git_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     source = os.environ if environ is None else environ
     env = {key: value for key, value in source.items() if not key.upper().startswith("ARAXY_")}
     env.update(
-        GIT_SSH_COMMAND="false",  # beats core.sshCommand and GIT_SSH in the inherited environment
+        GIT_SSH_COMMAND="false",
         GIT_ASKPASS="false",
         SSH_ASKPASS="false",
         GIT_NO_LAZY_FETCH="1",

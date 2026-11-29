@@ -50,7 +50,6 @@ class Scope:
         if "\x00" in text:
             raise ScopeError(f"refusing path with a NUL byte: {text!r}")
         posix, windows = PurePosixPath(text), PureWindowsPath(text)
-        # A drive-relative path ("C:x") escapes the root on Windows only; on POSIX "a:b.py" is a plain file name.
         drive = os.name == "nt" and windows.drive
         if posix.is_absolute() or windows.is_absolute() or drive or text.startswith(("/", "\\")):
             raise ScopeError(f"refusing absolute path: {text}")

@@ -61,11 +61,10 @@ class _Plan:
     units: list[Unit]
     total_units: int
     sources: list[SourceFile] = field(default_factory=list)
-    changed: ChangedLines | None = None  # PR mode: lines the change added, or next to ones it removed
-    # PR mode: source files the change touched that could not be reviewed, as error lines.
+    changed: ChangedLines | None = None
     errors: list[str] = field(default_factory=list)
-    added: ChangedLines = field(default_factory=dict)  # PR mode: lines the change added or edited
-    removed: dict[str, list[tuple[int, str]]] = field(default_factory=dict)  # PR mode: lines it deleted
+    added: ChangedLines = field(default_factory=dict)
+    removed: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
 
     @property
     def reviewed_files(self) -> list[str]:
@@ -329,8 +328,6 @@ def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: st
     touched = _changed_lines(scope.root, base, head, (added, removed)) if base is not None else None
     skipped: dict[str, str] = {}
     bugs = getattr(args, "review", "security") in ("bugs", "all")
-    # Files the change touched are reviewed even when their path or header says "vendored" or
-    # "generated": the author of the change chose both.
     sources = list(
         iter_source_files(
             scope.root, include=args.include, exclude=args.exclude, force=set(touched or ()), skipped=skipped,
@@ -344,7 +341,6 @@ def _plan(path: str | Path, args: argparse.Namespace, base: str | None, head: st
     errors: list[str] = []
     if touched is not None:
         units = units_touching(units, touched)
-        # A changed source file that was not read must not look like a clean review.
         errors = [
             f"changed but not reviewed: {changed_path} ({skipped[changed_path]})"
             for changed_path in sorted(touched)
@@ -395,7 +391,6 @@ def _review(
         )
         outcome = engine.scan(code_units)
         result = outcome.result
-        # Ranked and numbered, not merged: two routes into one dangerous line are two findings.
         result.findings = [replace(f, id=f"ARX-{n:03d}") for n, f in enumerate(rank(result.findings), 1)]
         if graph is not None:
             graph.update(outcome.graph)
@@ -597,7 +592,7 @@ def _check_output_path(option: str, path: str | None, reviewed: str | Path) -> N
     try:
         below = parent.relative_to(root)
     except ValueError:
-        return  # outside the reviewed tree: the operator's own directory
+        return
     current = root
     for part in below.parts:
         current = current / part
@@ -686,11 +681,9 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge, trace, graph)
     _redact_result(result, console)
     if graph is not None:
-        # A name ending in .mmd gets the confirmed chains as a Mermaid drawing; anything else, the whole graph as JSON.
         text = to_mermaid(graph) if args.graph.lower().endswith(".mmd") else json.dumps(graph, ensure_ascii=False, indent=1) + "\n"
         _write_file(args.graph, console.redact(text).encode("utf-8", "replace"))
     if trace is not None:
-        # JSON escapes every control character, so each record stays on its own line.
         _write_file(args.trace, "".join(console.redact(line) + "\n" for line in trace).encode("utf-8", "replace"))
     for error in result.errors:
         console.error(f"araxy: error: {error}")
@@ -795,7 +788,7 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
         console.error(exc)
         console.error("usage: araxy {scan,pr,bench} [options]; see araxy --help")
         return EXIT_USAGE
-    except SystemExit as exc:  # --help and --version
+    except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else EXIT_CLEAN
     console = _Console(quiet=args.quiet, secret=os.environ.get(_KEY_ENV, "").strip())
     try:

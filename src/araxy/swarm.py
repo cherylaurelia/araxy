@@ -28,15 +28,6 @@ from .llm import ChatModel, LLMError
 from .symbols import SymbolIndex
 from .types import EntryPoint, Finding, ScanResult, Snippet, Unit
 
-# on_event(kind, data): kind is one of "unit_start", "unit_done", "finding", "error", or one of
-# the step records "entries", "flows", "hypothesis", "verdict".
-# data always has "unit_id" (str). "finding" adds "finding" (Finding) and "title" (str);
-# "error" adds "message" (str); "unit_done" adds "findings" (int, before de-duplication).
-# The step records carry what each step said, so a scan can be traced lead by lead:
-# "entries" adds "entries" (list[EntryPoint]); "flows" adds "entry" and "flows" (list[Flow]);
-# "hypothesis" adds "flow" and "hypothesis" (Hypothesis or None when declined); "verdict" adds
-# "hypothesis", "verdict" (Verdict), "kept" (evidence that survived checking) and "outcome"
-# ("confirmed", "refuted" or "uncertain", as counted in the stats).
 EventHandler = Callable[[str, dict[str, Any]], None]
 
 STEPS = ("surface", "tracer", "hypothesis", "skeptic", "reporter")
@@ -52,7 +43,7 @@ class _Outcome:
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(_COUNTERS, 0))
     errors: list[str] = field(default_factory=list)
     budget_exhausted: bool = False
-    reviewed: bool = False  # the first step ran, so the unit was actually looked at
+    reviewed: bool = False
 
     def absorb(self, part: "_Outcome") -> None:
         """Add what following one entry point produced."""
@@ -171,7 +162,6 @@ class Swarm:
 
         ordered = [outcomes[i] for i in sorted(outcomes)]
         after = self.budget.summary()
-        # "units" counts units a model actually looked at, not ones the budget turned away.
         stats: dict[str, Any] = {"units": sum(o.reviewed for o in ordered), "units_total": len(units)}
         for name in _COUNTERS:
             stats[name] = sum(o.counts[name] for o in ordered)
@@ -187,7 +177,6 @@ class Swarm:
             budget_exhausted=any(o.budget_exhausted for o in ordered) or (stop.is_set() and len(ordered) < len(units)),
         )
 
-    # -- one unit -----------------------------------------------------------------------------
 
     def _emit(self, kind: str, data: dict[str, Any]) -> None:
         if self._on_event is None:
@@ -208,7 +197,7 @@ class Swarm:
                 raise BudgetExceeded("budget spent before this unit started")
             entries = self.surface.run(unit)
             outcome.reviewed = True
-            if getattr(entries, "dropped", 0):  # a cut lead list is an incomplete review, not a clean one
+            if getattr(entries, "dropped", 0):
                 self._failed(unit, outcome, f"{entries.dropped} entry points past the first {len(entries)} were not traced")
             self._emit("entries", {"unit_id": unit.id, "entries": entries})
             outcome.counts["entry_points"] += len(entries)
@@ -259,7 +248,7 @@ class Swarm:
                     if len(context) >= self.max_context_snippets:
                         break
                     if snippet.file == unit.file and snippet.start_line >= unit.start_line and snippet.end_line <= unit.end_line:
-                        continue  # already visible in the unit
+                        continue
                     if any(s.file == snippet.file and s.start_line == snippet.start_line for s in context):
                         continue
                     context.append(snippet)
@@ -312,7 +301,6 @@ class Swarm:
             try:
                 finding = self.reporter.run(unit, hypothesis, confirmed)
             except BudgetExceeded as exc:
-                # The bug is confirmed; only its write-up is missing. Keep it, then stop.
                 finding, out_of_budget = self.reporter.fallback(unit, hypothesis, confirmed), exc
             outcome.findings.append(finding)
             self._emit("finding", {"unit_id": unit.id, "finding": finding, "title": finding.title})

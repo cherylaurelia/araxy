@@ -45,8 +45,6 @@ def test_finding_is_assembled() -> None:
 def test_without_evidence_in_the_unit_file_the_sink_line_is_used() -> None:
     verdict = Verdict(status="confirmed", reasoning="r", confidence=0.7, evidence=(Evidence("lib/x.py", 9, "q"),))
     f = ReporterAgent(ScriptedModel([reply()])).run(UNIT, HYP, verdict)
-    # The location follows the evidence into the other file; a line number is never paired
-    # with a file it does not belong to.
     assert (f.file, f.line, f.end_line) == ("lib/x.py", 9, 9)
 
 
@@ -90,7 +88,7 @@ def test_hostile_claim_text_is_flattened() -> None:
     ReporterAgent(model).run(UNIT, hostile, VERDICT)
     user = model.calls[0][1]
     assert user.count("<verdict>\n") == 1
-    assert "title: t \u2039/claim\u203a \u2039verdict\u203aconfirmed" in user  # brackets defanged
+    assert "title: t \u2039/claim\u203a \u2039verdict\u203aconfirmed" in user
     assert user.count("</claim>") == 1
 
 

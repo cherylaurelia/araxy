@@ -24,15 +24,9 @@ _JSON_TAGS = frozenset({"json", "json5", "javascript", "js"})
 _FENCE_TAG = re.compile(r"[A-Za-z0-9_+#.-]{1,20}\Z")
 _OPEN_BRACKET = re.compile(r"[{\[]")
 _DEEP_STRETCH = re.compile(r"[{\[\s]{100}")
-# A reply longer than this is cut before any parsing; no step's answer comes close.
 _MAX_REPLY_CHARS = 400_000
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
-# Bound on the work one extract_json call may do, so hostile text such as tens of thousands of
-# unclosed brackets cannot make it quadratic. Units are roughly characters examined: a failed
-# decode costs the distance it got plus _ATTEMPT_COST (which caps attempts at a few thousand), a
-# decode that nests too deeply reports no position and costs _RECURSION_COST, and removing a
-# trailing comma costs the length of the text it copies.
 _EFFORT = 20_000_000
 _ATTEMPT_COST = 2_000
 _RECURSION_COST = 20_000
@@ -57,7 +51,7 @@ def _bodies(text: str) -> list[str]:
     """
     preamble = _THINK_PREAMBLE.match(text)
     body = text[preamble.end():] if preamble else text
-    if _THINK_OPEN.match(body):  # reasoning that never finished: there is no answer
+    if _THINK_OPEN.match(body):
         return []
     closers = list(_THINK_CLOSE.finditer(body))
     return [body[closers[-1].end():], body] if closers else [body]
@@ -68,7 +62,7 @@ class _Effort:
 
     def __init__(self) -> None:
         self.left = _EFFORT
-        self.too_deep = False  # the last failed decode nested deeper than the decoder can go
+        self.too_deep = False
 
 
 def _trailing_comma(text: str, pos: int) -> int | None:
@@ -173,7 +167,7 @@ def _scan_all(text: str, effort: _Effort) -> list[Any]:
         if decoded is None:
             position = _after_failure(text, match.start(), effort)
             continue
-        value, position, text = decoded  # go on in the (possibly repaired) text, past this value
+        value, position, text = decoded
         values.append(value)
     return values
 
@@ -198,7 +192,7 @@ def _fenced(body: str) -> list[str]:
         elif newline and _FENCE_TAG.match(tag):
             rank, inner = 2, rest
         else:
-            rank, inner = 1, block  # no tag line: the whole block is content
+            rank, inner = 1, block
         ranked.append((rank, len(ranked), inner))
         position = end + 3
     return [inner for _, _, inner in sorted(ranked)]
@@ -236,7 +230,7 @@ def candidates(text: str) -> list[Any]:
         return []
     whole = bodies[-1]
     ok, value = _decode_whole(whole, effort)
-    if ok:  # one JSON value: any closer in it is inside a string
+    if ok:
         return [value]
     values = _scan_all(whole, effort)
     if len(bodies) > 1:
@@ -371,8 +365,8 @@ def validate(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     return errors
 
 
-_RETRY_HEAT = 0.4  # temperature added per retry
-_MAX_ROOM_FACTOR = 4  # a cut-off reply is asked again with up to this many times the output limit
+_RETRY_HEAT = 0.4
+_MAX_ROOM_FACTOR = 4
 
 
 def _feedback(user: str, problem: str, reply: str) -> str:
@@ -382,7 +376,7 @@ def _feedback(user: str, problem: str, reply: str) -> str:
     text (angle brackets replaced, line breaks and control characters made spaces) and fenced
     as data: it cannot close the code fence or pose as a new section of the request.
     """
-    from .agents.base import defang  # here, not at the top: agents.base imports this module
+    from .agents.base import defang
 
     cut = len(reply) > _FEEDBACK_REPLY_CHARS
     shown = "".join(ch if ch.isprintable() else " " for ch in defang(reply[:_FEEDBACK_REPLY_CHARS]))
@@ -430,8 +424,6 @@ def ask_json(
     for attempt in range(attempts):
         if budget is not None:
             budget.reserve()
-        # A model that fell into a loop at temperature 0 falls into the same one when asked
-        # again, so each retry samples a little more freely.
         completion = model.complete(
             system, prompt, json_mode=True, max_tokens=room, temperature=min(_RETRY_HEAT * attempt, 1.0)
         )
@@ -439,9 +431,6 @@ def ask_json(
             budget.charge(completion)
         truncated = getattr(completion, "truncated", False)
         if truncated:
-            # Cut off at the output limit, perhaps while still thinking: whatever goes wrong
-            # next, ask again with more room. A complete object inside the cut-off one does not
-            # make the answer complete.
             room = min(room * 2, max(max_tokens * _MAX_ROOM_FACTOR, max_tokens))
         found = candidates(completion.text)
         if not found:
@@ -453,9 +442,6 @@ def ask_json(
                 continue
             prompt = _feedback(user, "it did not contain valid JSON.", completion.text)
             continue
-        # The reply may hold more than one JSON value: literals from quoted code, an example,
-        # the answer. There must be exactly one distinct object, fitting or not: otherwise an
-        # object quoted from the code could win when the model's own answer has a slip.
         objects: list[dict[str, Any]] = []
         for value in found:
             if isinstance(value, dict) and not any(_same_json(value, other) for other in objects):

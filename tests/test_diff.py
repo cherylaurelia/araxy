@@ -11,8 +11,6 @@ import pytest
 from araxy.diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, units_touching
 from araxy.types import Evidence, Finding, Unit
 
-# ---------------------------------------------------------------------------------------------
-# helpers: a throwaway git repo in tmp_path, isolated from the user's git configuration
 
 
 def _env(home: Path) -> dict[str, str]:
@@ -80,8 +78,6 @@ def both_contexts(repo: Repo, base: str, head: str, *extra: str) -> ChangedLines
     return zero
 
 
-# ---------------------------------------------------------------------------------------------
-# parse_unified_diff on real git output
 
 
 def test_new_file(repo: Repo) -> None:
@@ -126,10 +122,10 @@ def test_several_hunks(repo: Repo) -> None:
     repo.write("f.py", lines(40))
     base = repo.commit()
     new = lines(40).split("\n")
-    new[2] = "changed 3"  # line 3 modified
-    new[14:16] = ["changed 15", "changed 16"]  # lines 15-16 modified
-    new[29:29] = ["inserted a", "inserted b"]  # inserted before old line 30 -> new 30-31
-    del new[35]  # old line 34 (now index 35 after insert) deleted
+    new[2] = "changed 3"
+    new[14:16] = ["changed 15", "changed 16"]
+    new[29:29] = ["inserted a", "inserted b"]
+    del new[35]
     repo.write("f.py", "\n".join(new))
     head = repo.commit()
     zero = repo.diff("--unified=0", base, head)
@@ -221,7 +217,7 @@ def test_no_prefix(repo: Repo) -> None:
     repo.write("b/new.py", lines(1))
     head = repo.commit()
     out = repo.diff("--no-prefix", base, head)
-    assert "+++ b/inner.py" in out  # the real directory is called b
+    assert "+++ b/inner.py" in out
     expected = {"b/inner.py": [(4, 4)], "b/new.py": [(1, 1)], "x.py": [(2, 2)]}
     assert both_contexts(repo, base, head, "--no-prefix") == expected
     assert both_contexts(repo, base, head) == expected
@@ -314,15 +310,13 @@ def test_random_edits_are_consistent(repo: Repo, seed: int) -> None:
     added = int(numstat[0]) if numstat else 0
     assert sum(e - s + 1 for s, e in ranges) == added
     for (s1, e1), (s2, _) in zip(ranges, ranges[1:]):
-        assert s1 <= e1 < s2 - 1  # sorted, merged, not adjacent
+        assert s1 <= e1 < s2 - 1
     marked = {n for s, e in ranges for n in range(s, e + 1)}
     assert all(1 <= n <= len(new) for n in marked)
     kept = iter(old)
     assert all(any(line == o for o in kept) for i, line in enumerate(new, 1) if i not in marked)
 
 
-# ---------------------------------------------------------------------------------------------
-# parse_unified_diff on hand-written and hostile input
 
 
 def test_empty_and_garbage() -> None:
@@ -397,8 +391,6 @@ def test_large_diff() -> None:
     assert len(out) == 5000 and out["f4999"] == [(1, 3)]
 
 
-# ---------------------------------------------------------------------------------------------
-# git_diff
 
 
 @pytest.fixture
@@ -421,7 +413,7 @@ def branched(repo: Repo) -> tuple[Repo, str]:
 def test_git_diff_three_dot_uses_merge_base(branched: tuple[Repo, str]) -> None:
     repo, _ = branched
     out = git_diff(repo.root, "main")
-    assert "@@ -4 +4 @@" in out  # --unified=0
+    assert "@@ -4 +4 @@" in out
     assert "\x1b[" not in out
     assert parse_unified_diff(out) == {"f.py": [(4, 4)], "feat file.py": [(1, 2)]}
     assert git_diff(str(repo.root), "main", "feature") == out
@@ -511,8 +503,6 @@ def test_git_diff_missing_root(tmp_path: Path) -> None:
         git_diff(tmp_path / "does-not-exist", "main")
 
 
-# ---------------------------------------------------------------------------------------------
-# units_touching and mark_introduced
 
 
 def unit(file: str, start: int, end: int) -> Unit:
@@ -531,13 +521,13 @@ CHANGED: ChangedLines = {"a.py": [(5, 7), (20, 20)], "b.py": [(1, 1)]}
 
 def test_units_touching_overlap_rules() -> None:
     units = [
-        unit("a.py", 1, 4),  # ends just before
-        unit("a.py", 1, 5),  # touches first line of range
-        unit("a.py", 7, 10),  # starts on last line of range
-        unit("a.py", 8, 19),  # between ranges
-        unit("a.py", 6, 6),  # inside
-        unit("a.py", 1, 100),  # covers everything
-        unit("c.py", 1, 100),  # unchanged file
+        unit("a.py", 1, 4),
+        unit("a.py", 1, 5),
+        unit("a.py", 7, 10),
+        unit("a.py", 8, 19),
+        unit("a.py", 6, 6),
+        unit("a.py", 1, 100),
+        unit("c.py", 1, 100),
         unit("b.py", 1, 1),
         unit("a.py", 20, 25),
     ]

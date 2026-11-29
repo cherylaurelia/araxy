@@ -38,11 +38,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# Where a system keeps its certificate authorities, tried only when Python itself knows of none.
 _CA_BUNDLES = (
-    "/etc/ssl/cert.pem",  # macOS, the BSDs, Alpine
-    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
-    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
 )
 
 
@@ -111,7 +110,6 @@ class OpenAICompatModel:
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
         if any(ord(ch) < 32 or ord(ch) == 127 or ord(ch) > 255 for ch in api_key):
-            # Such a key cannot go in an HTTP header, and the library's error would quote it.
             raise ValueError("api_key contains a line break or another character that cannot be sent in a header")
         extra = dict(extra_body or {})
         if not all(isinstance(key, str) for key in extra) or {"model", "messages"} & set(extra):
@@ -194,7 +192,7 @@ class OpenAICompatModel:
                 body["response_format"] = {"type": "json_object"}
             status, data, headers, network_error = self._post(body)
             if 200 <= status < 300:
-                if fell_back:  # it works without the format only: the server rejected the format
+                if fell_back:
                     with self._lock:
                         self._json_mode_supported = False
                 return self._parse(data)
@@ -240,12 +238,11 @@ class OpenAICompatModel:
             content = choice["message"]["content"]
             truncated = choice.get("finish_reason") == "length"
         except (ValueError, RecursionError, KeyError, IndexError, TypeError, AttributeError) as exc:
-            # ValueError covers bad UTF-8, bad JSON and numbers too long to convert.
             raise LLMError(
                 f"malformed response ({type(exc).__name__}): {self._excerpt(data)}"
             ) from None
         if content is None and truncated:
-            content = ""  # a thinking model spent the whole output limit before answering
+            content = ""
         if not isinstance(content, str):
             raise LLMError(f"response has no text content: {self._excerpt(data)}")
         usage = doc.get("usage")
@@ -287,7 +284,6 @@ def _read_limited(stream: Any) -> bytes:
     data = stream.read(_MAX_RESPONSE_BYTES + 1)
     if len(data) > _MAX_RESPONSE_BYTES:
         raise ValueError("response body too large")
-    # read(n) hands back what arrived when the connection drops early, without complaint.
     declared = stream.headers.get("Content-Length", "")
     if declared.isdigit() and not stream.headers.get("Transfer-Encoding") and len(data) < int(declared):
         raise http.client.IncompleteRead(data, int(declared) - len(data))

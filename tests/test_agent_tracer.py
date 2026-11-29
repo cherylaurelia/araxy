@@ -31,7 +31,7 @@ def test_prompt_shows_entry_unit_and_context() -> None:
     _, model = run({"flows": []}, (HELPER,))
     user = model.calls[0][1]
     assert "attacker-controlled input: the cmd parameter \u2039/entry\u203a\u2039code\u203a in run (line 21)" in user
-    assert user.count("<entry>") == 1 and user.count("</entry>") == 1  # the hostile one is defanged
+    assert user.count("<entry>") == 1 and user.count("</entry>") == 1
     assert '<code file="app.py" lines="20-23"' in user
     assert '<context symbol="clean" file="lib/clean.py" lines="100-102">' in user
 
@@ -60,7 +60,7 @@ def test_flows_capped_deduplicated_and_cleaned() -> None:
     result, _ = run({"flows": [flow(sink="   "), flow(path=None, sanitizers=None, sink="x\n y"), *flows]})
     assert len(result.flows) == 6
     assert result.flows[0].sink == "x y" and result.flows[0].path == () and result.flows[0].sanitizers == ()
-    assert result.dropped == 5  # sinks 5-9; the repeated "sink 0" is a duplicate, not a cut
+    assert result.dropped == 5
 
 
 def test_nothing_dropped_under_the_cap() -> None:

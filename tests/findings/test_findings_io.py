@@ -111,10 +111,10 @@ def _chain(title: str, confidence: float, helper: str) -> Finding:
 def test_I2_merged_findings_keep_every_chains_hop_spans_for_mark_introduced() -> None:
     """types.py hop_spans: "every hop of the chain, so a change in the middle of any hop (a removed check in a helper) counts as touching the flaw"."""
     introduced: dict[str, bool | None] = {}
-    for helper in ("helpers.py", "utils.py"):  # one chain wins the merge, the other loses it
+    for helper in ("helpers.py", "utils.py"):
         merged = dedupe([_chain("via helpers", 0.9, "helpers.py"), _chain("via utils", 0.5, "utils.py")])
         assert len(merged) == 1
-        mark_introduced(merged, {helper: [(3, 5)]})  # the change edits only that chain's helper
+        mark_introduced(merged, {helper: [(3, 5)]})
         introduced[helper] = merged[0].introduced_by_change
     assert introduced == {"helpers.py": True, "utils.py": True}
 
@@ -124,7 +124,7 @@ def test_I3_a_200_reply_cut_short_by_a_dropped_connection_is_retried(serve: Call
     good = _ok("hi")
 
     def respond(handler: BaseHTTPRequestHandler, body: dict[str, Any], n: int) -> None:
-        if n == 1:  # promise 500 bytes, send 10, drop the connection
+        if n == 1:
             _send(handler, 200, good[:10], content_length=500)
             handler.close_connection = True
             handler.connection.shutdown(socket.SHUT_RDWR)
@@ -144,7 +144,7 @@ def test_I4_a_400_that_is_not_about_response_format_keeps_json_mode_on(serve: Ca
     """llm_openai.py docstring: JSON mode is dropped when "the server rejects that [response_format] with HTTP 400"; a 400 that persists without it was not about the format."""
 
     def respond(handler: BaseHTTPRequestHandler, body: dict[str, Any], n: int) -> None:
-        if "TOO_LONG" in body["messages"][1]["content"]:  # rejected with or without response_format
+        if "TOO_LONG" in body["messages"][1]["content"]:
             _send(handler, 400, b'{"error": "context length exceeded"}')
         else:
             _send(handler, 200, _ok('{"a": 1}'))
@@ -180,7 +180,6 @@ def test_I6_dedupe_is_idempotent() -> None:
             evidence=[Evidence("a.py", evidence_line, "q")],
         )
 
-    # a and b quote the same source line; c is a separate bug between them
     once = dedupe([at(10, 5), at(20, 5), at(15, 15)])
     twice = dedupe(once)
     assert [(f.line, f.end_line) for f in twice] == [(f.line, f.end_line) for f in once]

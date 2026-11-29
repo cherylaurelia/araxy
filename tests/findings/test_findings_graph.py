@@ -55,10 +55,9 @@ def scripted(facts: Any, defender: Any = None, ruling: Any = None) -> ScriptedMo
 
 
 def hint_given(user: str) -> bool:
-    return "stopped short" in user  # the second reading of a unit carries the orchestrator's correction
+    return "stopped short" in user
 
 
-# ---------------------------------------------------------------- G1: the repair step
 
 
 def test_G1a_repair_that_corrects_a_wrong_start_on_the_same_lines_is_used() -> None:
@@ -73,7 +72,7 @@ def test_G1a_repair_that_corrects_a_wrong_start_on_the_same_lines_is_used() -> N
 
     model = scripted(facts)
     out = GraphSwarm(model, files=files).scan(units_of(files))
-    assert out.result.stats["repaired_units"] == 1  # the correction was asked for
+    assert out.result.stats["repaired_units"] == 1
     assert [(f.file, f.line) for f in out.result.findings] == [("app.py", at(files, "app.py", "os.system"))]
 
 
@@ -88,10 +87,10 @@ def test_G1b_repair_keeps_a_second_parameter_flowing_to_the_same_sink() -> None:
     to_run = pt(files, "app.py", "call", "run", 'run("ls", x)', 1)
 
     def facts(user: str) -> dict[str, Any]:
-        if hint_given(user):  # the complete reading: both parameters reach the sink
+        if hint_given(user):
             run_flows = [run_a, run_b]
             handler_flows = [{"from": external, "to": to_run}]
-        else:  # first reading: parameter b is missed, and one flow stops at a library call
+        else:
             run_flows = [run_a]
             handler_flows = [{"from": external, "to": to_run},
                              {"from": external, "to": pt(files, "app.py", "call", "x.strip", 'run("ls", x)', 0)}]
@@ -103,7 +102,6 @@ def test_G1b_repair_keeps_a_second_parameter_flowing_to_the_same_sink() -> None:
     assert [f.flow_line for f in out.result.findings] == [at(files, "app.py", 'request.args["x"]')]
 
 
-# ---------------------------------------------------------------- G2: entry points that share a sink
 
 
 def test_G2_two_assumed_entry_points_to_one_shared_sink_give_two_chains() -> None:
@@ -118,10 +116,9 @@ def test_G2_two_assumed_entry_points_to_one_shared_sink_give_two_chains() -> Non
     helper = flow("h", "lib.py", "helper", Point("param", "cmd", 1, "def helper(cmd):"),
                   Point("sink", "os.system", 2, "os.system(cmd)"), ("cmd",))
     chains = link([route_a, route_b, helper])
-    assert sorted(c.source.id for c in chains) == ["a", "b"]  # nothing verified reaches the sink, so each route is argued
+    assert sorted(c.source.id for c in chains) == ["a", "b"]
 
 
-# ---------------------------------------------------------------- G3: --review all
 
 
 def test_G3_review_all_keeps_two_distinct_graph_routes_into_one_line(tmp_path: Path) -> None:
@@ -177,11 +174,10 @@ def test_G3_review_all_keeps_two_distinct_graph_routes_into_one_line(tmp_path: P
         return sorted((f["file"], f["line"], f["flow_line"]) for f in json.loads(target.read_text())["findings"])
 
     expected = [("lib.py", 5, 5), ("lib.py", 5, 10)]
-    assert report("security") == expected  # the graph engine alone reports both routes
-    assert report("all") == expected  # adding the bug review must not merge them
+    assert report("security") == expected
+    assert report("all") == expected
 
 
-# ---------------------------------------------------------------- G4: PHP echo
 
 
 def test_G4_php_echo_of_request_input_is_a_sink_and_yields_a_finding() -> None:
@@ -199,7 +195,6 @@ def test_G4_php_echo_of_request_input_is_a_sink_and_yields_a_finding() -> None:
     assert [(f.file, f.line, f.cwe) for f in out.result.findings] == [("search.php", 3, "CWE-79")]
 
 
-# ---------------------------------------------------------------- G5: genuine defences reach the judge
 
 
 def test_G5_genuine_defences_phrased_with_no_escaping_needed_reach_the_judge() -> None:
@@ -217,7 +212,7 @@ def test_G5_genuine_defences_phrased_with_no_escaping_needed_reach_the_judge() -
             "to": pt(files, "app.py", "sink", "os.system", 'return os.system("run %d" % n)')}]}]}
 
     def ruling(user: str) -> dict[str, Any]:
-        if "(the defence found no objection)" in user:  # the judge only sees a defence that survived the filter
+        if "(the defence found no objection)" in user:
             return EXPLOIT
         return {**EXPLOIT, "rulings": [{"n": 1, "effect": "blocks_attack", "why": "The line really protects the call."}],
                 "verdict": "protected"}
@@ -230,10 +225,9 @@ def test_G5_genuine_defences_phrased_with_no_escaping_needed_reach_the_judge() -
         out = GraphSwarm(scripted(facts, defender, ruling), files=files).scan(units_of(files))
         if out.result.findings:
             wrongly_reported.append(kind)
-    assert wrongly_reported == []  # a defence the judge never saw cannot stop a report
+    assert wrongly_reported == []
 
 
-# ---------------------------------------------------------------- G6: methods
 
 
 def test_G6_method_call_with_self_in_params_links_handler_to_service_run() -> None:
@@ -256,7 +250,6 @@ def test_G6_method_call_with_self_in_params_links_handler_to_service_run() -> No
         (at(files, "app.py", "os.system"), at(files, "app.py", 'request.args["name"]'), True)]
 
 
-# ---------------------------------------------------------------- G7: the description
 
 
 def test_G7_description_keeps_the_case_of_the_input_name() -> None:
@@ -270,11 +263,10 @@ def test_G7_description_keeps_the_case_of_the_input_name() -> None:
 
     out = GraphSwarm(scripted(facts), files=files).scan(units_of(files))
     (finding,) = out.result.findings
-    assert "X-Forwarded-For" in finding.trace[0]  # what was recorded
+    assert "X-Forwarded-For" in finding.trace[0]
     assert "X-Forwarded-For" in finding.description
 
 
-# ---------------------------------------------------------------- G8: the unit count
 
 
 def test_G8_units_stat_counts_only_units_a_model_looked_at_when_the_budget_turned_some_away() -> None:
@@ -287,7 +279,6 @@ def test_G8_units_stat_counts_only_units_a_model_looked_at_when_the_budget_turne
     assert out.result.stats["units"] == 1
 
 
-# ---------------------------------------------------------------- G9: a failed repair
 
 
 def test_G9_a_failed_repair_read_is_reported_in_errors() -> None:
@@ -304,5 +295,5 @@ def test_G9_a_failed_repair_read_is_reported_in_errors() -> None:
         return json.dumps({"objections": []})
 
     out = GraphSwarm(ScriptedModel(reply), files=files).scan(units_of(files))
-    assert out.result.stats["repaired_units"] == 1  # a second reading was attempted, and failed
+    assert out.result.stats["repaired_units"] == 1
     assert out.result.errors != []

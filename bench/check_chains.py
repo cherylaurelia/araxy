@@ -66,7 +66,7 @@ def check(app: Path) -> list[str]:
         if len(path) < 3:
             bad.append(f"{label}: path has {len(path)} functions")
         if v.get("file") == v.get("sink_file") and len({v.get("file")}) == 1 and not v.get("second_order"):
-            pass  # the path may still cross files in the middle; not checked here
+            pass
         entries.add((v.get("file"), v.get("function")))
     for s in safe:
         label = "safe " + str(s.get("function"))

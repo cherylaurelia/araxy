@@ -14,9 +14,7 @@ from typing import Any
 from .types import SEVERITIES, Evidence, Finding, ScanResult
 
 _TITLE_CELL_MAX = 120
-# Characters escaped with a backslash in running text (outside code spans).
 _SPECIAL = frozenset("\\*_[]<>|#~&")
-# Characters escaped in table cells and metadata, where no code spans are allowed.
 _CELL_SPECIAL = _SPECIAL | {"`"}
 _LEADING_MARK = re.compile(r"^[-+=]")
 _LEADING_ORDERED = re.compile(r"^(\d+)([.)])")
@@ -185,7 +183,6 @@ def _one_line(text: Any) -> str:
 
 
 _ZERO_WIDTH = "\u200b"
-# No \b: GFM autolinks "www." after "_" too, and "_" is a word character to re.
 _WWW = re.compile(r"(?i)www\.")
 
 

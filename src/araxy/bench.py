@@ -25,16 +25,16 @@ class Expected:
     file: str
     start_line: int
     end_line: int
-    cwe: str = ""  # optional; when set, a hit with a different CWE counts as "located" only
+    cwe: str = ""
     note: str = ""
 
 
 @dataclass(frozen=True)
 class Case:
-    id: str  # e.g. "CVE-2025-12345" or any label
-    repo: str  # path to a local checkout (relative paths are relative to the cases file)
-    base: str  # git ref before the change
-    head: str  # git ref of the change that introduced the flaw
+    id: str
+    repo: str
+    base: str
+    head: str
     expected: tuple[Expected, ...]
     severity: str = ""
     description: str = ""
@@ -44,9 +44,9 @@ class Case:
 class CaseScore:
     case_id: str
     expected: int
-    found: int  # expected flaws hit with a matching (or unspecified) CWE
-    located: int  # expected flaws hit at the right place but with a different CWE
-    false_positives: int  # findings that hit no expected flaw
+    found: int
+    located: int
+    false_positives: int
     error: str = ""
 
     @property
@@ -187,7 +187,7 @@ def score_case(case: Case, findings: Sequence[Finding], *, line_slack: int = 3) 
     many findings hit it; a finding that hits any expected flaw is not a false positive.
     """
     false_positives = 0
-    status = [0] * len(case.expected)  # 0 missed, 1 located, 2 found
+    status = [0] * len(case.expected)
     for finding in findings:
         hit_any = False
         for i, exp in enumerate(case.expected):

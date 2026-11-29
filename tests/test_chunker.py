@@ -72,8 +72,6 @@ def never_split(units: list[Unit], text: str, first: str, last: str) -> Unit:
     return holding[0]
 
 
-# ---------------------------------------------------------------------------------------------
-# Realistic samples
 
 PYTHON = '''\
 """A small web handler module."""
@@ -128,7 +126,7 @@ def test_python_whole_file_fits_in_one_unit():
     units = chunk(PYTHON, "python", "app.py")
     assert len(units) == 1
     assert units[0].start_line == 1
-    assert units[0].name == "report"  # preamble packs with the first definition
+    assert units[0].name == "report"
 
 
 def test_python_boundaries_keep_decorators_comments_and_strings():
@@ -136,7 +134,6 @@ def test_python_boundaries_keep_decorators_comments_and_strings():
     report = never_split(units, PYTHON, "# Render a report", "return render(name)")
     assert report.name == "report"
     assert report.start_line == line_of(PYTHON, "# Render a report")
-    # the column-0 "def" inside a string is not a definition
     assert not any(u.name == "fake_function" for u in units)
     never_split(units, PYTHON, 'HELP = """', 'class NotAClass:')
     archiver = never_split(units, PYTHON, "class Archiver:", "subprocess.run(cmd")
@@ -229,7 +226,7 @@ int main(int argc, char **argv) {
 
 def test_c_boundaries():
     units = chunk(C, "c", "parse.c", max_lines=12)
-    parse = never_split(units, C, "/* Parse a request line", "    return 0;")  # parse_line's comes first
+    parse = never_split(units, C, "/* Parse a request line", "    return 0;")
     assert parse.name == "parse_line"
     assert parse.start_line == line_of(C, "/* Parse a request line")
     copy = never_split(units, C, "// Copy the path", "return dst;")
@@ -437,7 +434,7 @@ def test_rust_boundaries_and_big_impl_split():
     config = never_split(units, RUST, "/// A configuration", "pub path: &'a str,")
     assert config.name == "Config"
     load = never_split(units, RUST, "/// Load the file.", "fs::read_to_string")
-    assert load.name in ("load", "Config")  # packed with the impl's head, which names it
+    assert load.name in ("load", "Config")
     run = never_split(units, RUST, "/* nested /* comment", "Ok(())")
     assert run.name == "run"
     display = never_split(units, RUST, "impl<'a> std::fmt::Display", 'write!(f, "{}", self.path)')
@@ -493,10 +490,10 @@ def test_java_class_is_cut_at_methods():
     units = chunk(JAVA, "java", "UserController.java", max_lines=10, overlap=2)
     head = unit_with(units, line_of(JAVA, "public class UserController"))
     assert len(head) == 1 and head[0].name == "UserController"
-    assert head[0].start_line <= line_of(JAVA, "/**")  # the Javadoc stays with its class
+    assert head[0].start_line <= line_of(JAVA, "/**")
     find = never_split(units, JAVA, "* Look a user up", "executeQuery(sql)")
     assert find.name == "find"
-    assert find.start_line == line_of(JAVA, "* Look a user up") - 1  # the Javadoc's "/**"
+    assert find.start_line == line_of(JAVA, "* Look a user up") - 1
     run = never_split(units, JAVA, '@PostMapping("/run")', 'return "started {";')
     assert run.name == "run"
     never_split(units, JAVA, "private static class Helper", "int x;")
@@ -664,8 +661,6 @@ def test_windows_line_endings_give_the_same_units(language: str, text: str):
     assert all("\r" not in u.text for u in crlf)
 
 
-# ---------------------------------------------------------------------------------------------
-# Long definitions, no definitions, edge cases
 
 def long_python_function() -> str:
     body = "".join(f"    value_{i} = compute({i})\n" for i in range(998))
@@ -697,7 +692,7 @@ def test_thousand_line_c_function_after_preamble():
 def test_window_overlap_is_capped_below_max_lines():
     text = long_python_function()
     units = chunk(text, "python", max_lines=10, overlap=50)
-    assert len(units) == 991  # step of one line
+    assert len(units) == 991
 
 
 def test_file_without_definitions_uses_fixed_windows():
@@ -749,8 +744,6 @@ def test_unit_metadata_and_numbering():
     assert unit.numbered().splitlines()[2] == "3| def f():"
 
 
-# ---------------------------------------------------------------------------------------------
-# Hostile input: must never crash, loop or break the invariants
 
 HOSTILE = {
     "python": [
@@ -810,7 +803,6 @@ def test_unicode_line_separators_follow_source_lines():
     source = SourceFile("u.py", "python", text)
     units = chunk_file(source)
     check_invariants(source, units, 160)
-    # Lines are counted as git counts them: U+2028 and a form feed do not start a new line.
     assert len(source.lines) == 3
     assert units[-1].end_line == 3
 
@@ -843,8 +835,6 @@ def test_fuzz_invariants(language: str):
 
 
 def test_a_line_of_unclosed_regex_classes_lexes_in_linear_time():
-    # Each '/' could start a regex literal whose '[' never closes. Scanning to the end of the
-    # line from every one was quadratic: about 25 seconds for this line, 40 minutes for 400 KB.
     source = SourceFile("app.js", "javascript", "/[" * 20_000 + "\nfunction f() {\n  return /[/]/;\n}\n")
     started = time.monotonic()
     units = chunk_file(source)
@@ -861,7 +851,7 @@ def test_a_huge_line_is_windowed_and_every_unit_fits_the_character_cap():
     assert len(windows) > 1 and all(len(u.text) <= 24_000 for u in units)
     offsets = [long_line.index(u.text) for u in windows]
     assert offsets[0] == 0 and offsets[-1] + len(windows[-1].text) == len(long_line)
-    assert all(b <= a + len(u.text) for a, b, u in zip(offsets, offsets[1:], windows))  # no gap
+    assert all(b <= a + len(u.text) for a, b, u in zip(offsets, offsets[1:], windows))
     assert (units[-1].start_line, units[-1].end_line, units[-1].text) == (5, 7, "function g() {\n  eval(x);\n}")
 
 

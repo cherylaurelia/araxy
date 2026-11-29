@@ -33,7 +33,6 @@ def unit() -> Unit:
     return u
 
 
-# ---------------------------------------------------------------- showing a change
 
 
 def test_changed_lines_are_marked_before_the_line_number() -> None:
@@ -61,7 +60,6 @@ def test_diff_parser_reports_removed_lines_with_their_position() -> None:
     assert removed == {"shop.py": [(3, "    if 0 < discount < 1:"), (8, "    log(user)")]}
 
 
-# ---------------------------------------------------------------- the two agents
 
 
 def test_spotter_keeps_suspects_inside_the_unit_and_plain_needs() -> None:
@@ -103,7 +101,6 @@ def test_review_prompts_are_brief_and_say_not_to_report_style(agent: Any) -> Non
     assert "style" in agent.SYSTEM
 
 
-# ---------------------------------------------------------------- the review line
 
 
 def script(**settings: Any) -> Any:
@@ -170,7 +167,7 @@ def test_focused_spotter_passes_add_their_own_suspects_and_repeats_are_checked_o
 
     result = ReviewSwarm(ScriptedModel(reply), files={"shop.py": CODE}, added=ADDED, removed=REMOVED, spotters=3).scan([unit()])
     assert len(asked) == 3 and "look ONLY" not in asked[0]
-    assert result.stats["suspects"] == 3  # the repeated claim at line 3 is checked once
+    assert result.stats["suspects"] == 3
     assert any("focused spotter pass 1" in e for e in result.errors) and result.stats["units"] == 1
     with pytest.raises(ValueError):
         ReviewSwarm(ScriptedModel(reply), files={}, added={}, spotters=5)
@@ -184,7 +181,6 @@ def test_a_failing_spotter_is_an_error_for_that_unit() -> None:
     assert result.findings == [] and result.stats["units"] == 0 and "server down" in result.errors[0]
 
 
-# ---------------------------------------------------------------- de-duplication across the two lines
 
 
 def finding(line: int, category: str = "", cwe: str = "", end: int | None = None) -> Finding:
@@ -202,7 +198,6 @@ def test_a_review_finding_inside_a_security_finding_is_the_same_flaw() -> None:
     assert not same_flaw(finding(20, "security"), finding(10, cwe="CWE-89", end=14))
 
 
-# ---------------------------------------------------------------- a reply cut off mid-thought gets more room
 
 
 class Recording:
@@ -252,7 +247,7 @@ def test_only_the_strongest_findings_are_kept_when_a_limit_is_set() -> None:
     def run(limit: int | None) -> Any:
         return ReviewSwarm(ScriptedModel(reply), files={"shop.py": CODE}, added=ADDED, max_findings=limit).scan([unit()])
 
-    assert [f.line for f in run(None).findings] == [4, 2, 3]  # severity first, then confidence
+    assert [f.line for f in run(None).findings] == [4, 2, 3]
     limited = run(2)
     assert [f.line for f in limited.findings] == [4, 2] and limited.stats["dropped_by_limit"] == 1
     with pytest.raises(ValueError):
@@ -280,7 +275,7 @@ OTHER = '''def ratio(a, b):
 def test_a_review_finding_counts_a_change_elsewhere_in_its_unit() -> None:
     from araxy.diff import mark_introduced
 
-    changed = {"shop.py": [(8, 8)]}  # the change is above the line it breaks
+    changed = {"shop.py": [(8, 8)]}
     swarm = ReviewSwarm(ScriptedModel(confirm_at({"shop.py": (9, "high")})), files={"shop.py": CODE}, added=changed)
     (found,) = swarm.scan([unit()]).findings
     mark_introduced([found], changed)
@@ -302,7 +297,7 @@ def test_the_comment_limit_never_hides_a_finding_the_change_introduced() -> None
 
 def test_a_deletion_counts_as_a_change_when_ranking_for_the_limit() -> None:
     swarm = ReviewSwarm(ScriptedModel([]), files={}, added={"a.py": [(3, 3)]}, removed={"a.py": [(3, "x"), (8, "y")]})
-    assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}  # line 3 was replaced; line 8 lost its neighbour above
+    assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}
 
 
 def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None:
@@ -312,7 +307,7 @@ def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None
     helper = SourceFile("users.py", "python", "def lookup(user, strict):\n    return user.profile if strict else None\n")
     code = "def show(user):\n    p = lookup(user)\n    return render(p)\n"
     (u,) = chunk_file(SourceFile("view.py", "python", code))
-    assert changed_calls(u, [(2, 2)]) == ["lookup"]  # only + lines count
+    assert changed_calls(u, [(2, 2)]) == ["lookup"]
     seen: list[str] = []
 
     def reply(system: str, user: str) -> str:
@@ -327,7 +322,7 @@ def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None
     assert 'symbol="lookup" file="users.py"' in seen[0] and "def lookup(user, strict):" in seen[0]
     seen.clear()
     ReviewSwarm(ScriptedModel(reply), files=files, added={"view.py": [(2, 2)]}, symbols=symbols).scan([u])
-    assert "<context" not in seen[0]  # off by default
+    assert "<context" not in seen[0]
 
 
 def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers() -> None:
@@ -354,9 +349,9 @@ def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers
     units = [u for path, text in files.items() for u in chunk_file(SourceFile(path, "python", text))]
     result = ReviewSwarm(ScriptedModel(reply), files=files, added=added, strong=True).scan(units)
     spotted = [u for u in seen if 'file="shop.py" lines="1-' in u and "<suspect>" not in u]
-    assert spotted and 'lines="1-202"' in spotted[0]  # the whole file, not a 160-line unit
+    assert spotted and 'lines="1-202"' in spotted[0]
     assert '<other-changes file="cart.py">' in spotted[0] and "+5|     return total(items)" in spotted[0]
     assert 'symbol="call to total" file="cart.py"' in spotted[0]
     checked = [u for u in seen if "<suspect>" in u and "shop.py" in u]
-    assert checked and 'lines="1-61"' in checked[0]  # the checker gets a window around the line
+    assert checked and 'lines="1-61"' in checked[0]
     assert any(f.file == "shop.py" and f.line == 1 for f in result.findings)

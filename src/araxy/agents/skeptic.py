@@ -11,8 +11,8 @@ from ..types import Evidence, Hypothesis, Snippet, Unit, Verdict, split_lines
 from .base import StepAgent, defang, fence, fence_context
 
 MAX_EVIDENCE = 8
-_FIELD_CHARS = 600  # longest claim field shown to the model; claims are model-written, untrusted
-_LIST_ITEMS = 12  # most path hops, sanitizers or preconditions shown
+_FIELD_CHARS = 600
+_LIST_ITEMS = 12
 _LINE_PREFIX = re.compile(r"^\s*\d+\s*\|")
 
 
@@ -84,7 +84,6 @@ def _confidence(value: Any) -> float:
         return 0.0
     if isinstance(value, float) and math.isnan(value):
         return 0.0
-    # Compared before any conversion: an integer too large for a float must not raise.
     return 1.0 if value >= 1 else 0.0 if value <= 0 else float(value)
 
 

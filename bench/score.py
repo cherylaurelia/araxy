@@ -38,8 +38,6 @@ def score(report, truth):
         lo, hi = sorted((f["line"], f.get("end_line") or f["line"]))
         own = (f["file"], lo, hi)
         start = (f["flow_file"], f["flow_line"], f["flow_line"]) if f.get("flow_file") and f.get("flow_line") else None
-        # A finding whose flow starts in a protected function is a false alarm, even when it ends
-        # in a helper that a flawed route shares.
         protected = next((x for x in safe if _inside(start, (x["file"], x["start_line"], x["end_line"]))), None)
         best, best_q = None, 0
         for v in vulns if protected is None else ():
@@ -74,14 +72,14 @@ def main(results, apps):
         truth = json.loads((app / "GROUND_TRUTH.json").read_text())
         try:
             report, note = json.loads((results / f"{app.name}.json").read_text()), ""
-        except (OSError, ValueError):  # no report counts as every flaw missed, not as a smaller benchmark
+        except (OSError, ValueError):
             report, note = {"findings": []}, "(no report) "
         hit, fas, level = score(report, truth)
         tot["full"] += sum(1 for q in level.values() if q == 3)
         found = sum(1 for v in hit.values() if v)
         cwe_ok = sum(1 for v in truth["vulnerabilities"] if hit[v["id"]] and hit[v["id"]].get("cwe") == v["cwe"])
         look = sum(1 for _, w in fas if w.startswith("look-alike"))
-        flagged = len({w for _, w in fas if w.startswith("look-alike")})  # distinct functions, not findings
+        flagged = len({w for _, w in fas if w.startswith("look-alike")})
         st = report.get("stats", {})
         tot["apps"] += 1; tot["vulns"] += len(hit); tot["found"] += found; tot["cwe_ok"] += cwe_ok
         tot["fa"] += len(fas); tot["fa_lookalike"] += flagged; tot["errors"] += len(report.get("errors", []))

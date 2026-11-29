@@ -143,7 +143,6 @@ def scan(**settings: Any) -> tuple[Any, Script]:
     return GraphSwarm(ScriptedModel(script), files=FILES).scan(units()), script
 
 
-# ---------------------------------------------------------------- linking: plain code, no model
 
 
 def flow(fid: str, file: str, fn: str, start: Point, end: Point, params: tuple[str, ...] = ()) -> Flow:
@@ -172,7 +171,7 @@ def test_link_treats_an_uncalled_function_as_an_assumed_entry_point() -> None:
     assert chain.assumed
     caller = flow("c", "x.py", "main", Point("external", "argv", 9, "argv"), Point("call", "cmd_search", 10, "cmd_search(a)", arg=0))
     chains = link([lonely, caller])
-    assert [c.assumed for c in chains] == [False]  # a verified path to that sink makes the assumption unnecessary
+    assert [c.assumed for c in chains] == [False]
 
 
 def test_link_stops_at_cycles_and_at_the_hop_limit() -> None:
@@ -192,7 +191,6 @@ def test_link_prefers_a_function_of_the_same_name_in_the_same_file() -> None:
     assert chain.sink.id == "l"
 
 
-# ---------------------------------------------------------------- the fact agent
 
 
 def fact_unit() -> Unit:
@@ -227,7 +225,6 @@ def test_fact_prompt_names_every_kind_and_shows_valid_example() -> None:
     assert "Writing to a log is not a sink" in FactAgent.SYSTEM
 
 
-# ---------------------------------------------------------------- defence and ruling
 
 
 def one_chain() -> tuple[dict[str, Unit], Chain]:
@@ -259,7 +256,7 @@ def test_defender_keeps_a_named_protection_and_says_when_the_entry_is_assumed() 
     assert objection.kind == "allow-list" and objection.file == "store.py" and not objection.verified
     user = model.calls[0][1]
     assert "assumption: nothing shown calls run_report" in user
-    assert 'lines="12-13"' in user  # only the function on the path is shown, not its neighbours
+    assert 'lines="12-13"' in user
 
 
 def ruling(reply: dict[str, Any], objections: list[Objection]) -> dict[str, Any]:
@@ -275,9 +272,9 @@ def test_ruling_follows_from_the_answers_not_from_an_overall_impression() -> Non
     out = ruling({**base, "rulings": [{"n": 1, "effect": "does_not_block", "why": "w"}], "verdict": "exploitable"}, [OBJ])
     assert out["works"] and out["objections"][0].ruling == "bypassed"
     out = ruling({**base, "rulings": [{"n": 1, "effect": "blocks_attack", "why": "w"}], "verdict": "exploitable"}, [OBJ])
-    assert not out["works"]  # an objection left standing outweighs the word "exploitable"
+    assert not out["works"]
     out = ruling({**base, "rulings": [], "verdict": "exploitable"}, [OBJ])
-    assert not out["works"] and out["objections"][0].why == "not ruled on"  # silence does not dismiss the defence
+    assert not out["works"] and out["objections"][0].why == "not ruled on"
     out = ruling({**base, "rulings": [], "verdict": "exploitable", "broken_hop": 1}, [])
     assert not out["works"] and out["broken_hop"] == 1
     out = ruling({**base, "rulings": [], "verdict": "protected"}, [])
@@ -298,19 +295,16 @@ def test_ruling_prompt_uses_answers_that_cannot_be_read_backwards() -> None:
     assert "exploit code" in RulingAgent.SYSTEM
 
 
-# ---------------------------------------------------------------- the whole engine
 
 
 def test_facts_from_two_files_are_chained_into_findings() -> None:
     out, script = scan()
     result = out.result
     by_spot = {(f.file, f.line): f for f in result.findings}
-    # routes.py report -> store.py run_report: reported at the dangerous line, flow span at the entry
     hit = by_spot[("store.py", line("store.py", "report --name"))]
     assert hit.flow_file == "routes.py" and hit.flow_line == line("routes.py", 'name = request.args["name"]')
     assert hit.cwe == "CWE-78" and hit.severity == "critical"
     assert sum(step.startswith("hop") for step in hit.trace) == 2
-    # the second-order path: form field -> notes table -> latest_note -> digest's shell command
     stored = by_spot[("store.py", line("store.py", "mail -s"))]
     assert stored.flow_file == "routes.py" and sum(step.startswith("hop") for step in stored.trace) == 4
     assert result.stats["facts"] == 7 and result.stats["verified_facts"] == 7
@@ -342,7 +336,6 @@ def test_a_fact_whose_quote_is_not_in_the_file_is_never_linked() -> None:
 
 
 def test_a_verdict_its_own_rulings_contradict_is_uncertain() -> None:
-    # hop 1 is wrong on purpose: the quoted line is in the other file of the chain, and is still found
     out, _ = scan(objections=[{"hop": 1, "line": line("store.py", "import subprocess"), "quote": "import subprocess",
                                "kind": "safe-api", "reason": "The call is safe."}],
                   rulings=[{"n": 1, "effect": "blocks_attack", "why": "w"}], verdict="exploitable")
@@ -352,13 +345,13 @@ def test_a_verdict_its_own_rulings_contradict_is_uncertain() -> None:
 def test_objections_quoting_lines_that_do_not_exist_are_ignored() -> None:
     out, _ = scan(objections=[{"hop": 1, "line": 3, "quote": "sanitise(everything)", "kind": "validation", "reason": "All input is cleaned."}],
                   rulings=[{"n": 1, "effect": "blocks_attack", "why": "w"}])
-    assert len(out.result.findings) == 2  # the invented check never reached the judge
+    assert len(out.result.findings) == 2
 
 
 def test_a_unit_whose_facts_cannot_be_read_is_cut_in_two() -> None:
     out, script = scan(facts_fail="store.py")
     assert out.result.errors == []
-    assert script.calls.count("facts") > 2  # the failed unit was read again in halves
+    assert script.calls.count("facts") > 2
 
 
 def test_halves_cut_at_a_definition_and_keep_line_numbers() -> None:
@@ -407,7 +400,6 @@ def test_bad_concurrency_is_refused() -> None:
         GraphSwarm(ScriptedModel([]), files={}, concurrency=0)
 
 
-# ---------------------------------------------------------------- local variables mistaken for stores
 
 
 def test_a_store_nothing_writes_becomes_the_result_of_the_call_on_that_line() -> None:
@@ -419,8 +411,8 @@ def test_a_store_nothing_writes_becomes_the_result_of_the_call_on_that_line() ->
     own = flow("o", "w.py", "process", Point("store", "state", 5, "state = process(x)"), Point("return", "", 6, "return state"))
     settled = {f.id: f for f in settle_starts([take, real, write, own], named={"claim_next", "export", "process", "enqueue"})}
     assert (settled["t"].start.kind, settled["t"].start.name) == ("result", "claim_next")
-    assert settled["r"].start.kind == "store"  # a store some flow writes is left alone
-    assert settled["o"].start.kind == "store"  # a call to the function itself explains nothing
+    assert settled["r"].start.kind == "store"
+    assert settled["o"].start.kind == "store"
 
 
 def test_stored_input_is_followed_through_a_misnamed_local_variable() -> None:
@@ -436,7 +428,6 @@ def test_stored_input_is_followed_through_a_misnamed_local_variable() -> None:
     assert any(f.line == line("store.py", "mail -s") and f.flow_file == "routes.py" for f in out.result.findings)
 
 
-# ---------------------------------------------------------------- drawing the graph
 
 
 def test_mermaid_draws_confirmed_chains_and_neutralises_markup() -> None:
@@ -448,18 +439,16 @@ def test_mermaid_draws_confirmed_chains_and_neutralises_markup() -> None:
     assert text.startswith("flowchart BT\n") and "classDef outcome" in text and "-->" in text
     assert "<script>" not in text and "click n0 call evil()" not in text and '"];' not in text.replace('"]\n', "")
     drawn = sum(1 for row in text.splitlines() if row.startswith("  n") and '["' in row)
-    assert drawn < len(out.graph["nodes"])  # the refuted chain and unused facts are left out
+    assert drawn < len(out.graph["nodes"])
     assert len(to_mermaid(out.graph, confirmed_only=False).splitlines()) > len(text.splitlines())
     assert to_mermaid({}) == "flowchart BT\n"
 
 
-# ---------------------------------------------------------------- limits that must not cut silently
 
 
 def test_link_bounds_a_search_with_no_end_and_says_so() -> None:
     import time
 
-    # One store every function reads and writes again: a path for every ordering of them.
     put = flow("in", "x.py", "put", Point("external", "v", 1, "v"), Point("store", "session", 2, "set"))
     loops = [flow(f"s{n}", "x.py", f"sync_{n}", Point("store", "session", 10 + n, "get"), Point("store", "session", 10 + n, "set"))
              for n in range(30)]
@@ -507,7 +496,7 @@ def test_link_keeps_the_least_guarded_paths_to_one_pair() -> None:
         return [start, mid]
 
     do = flow("d", "x.py", "do", Point("param", "cmd", 50, "def"), Point("sink", "os.system", 51, "os.system"), ("cmd",))
-    flows = [f for n in range(4) for f in hop(n, n < 3)] + [do]  # three guarded decoys first, the bare path last
+    flows = [f for n in range(4) for f in hop(n, n < 3)] + [do]
     cut: dict[str, int] = {}
     chains = link(flows, cut=cut)
     assert len(chains) == 3 and ("e3", "m3", "d") in {c.path for c in chains} and cut == {"pairs": 1}
@@ -608,7 +597,7 @@ def test_fact_agent_does_not_cut_a_long_reply_silently() -> None:
     with pytest.raises(TooManyFlows) as caught:
         FactAgent(ScriptedModel([json.dumps(reply)])).run(fact_unit(), names=names)
     assert len(caught.value.flows) == MAX_FLOWS_PER_UNIT and caught.value.dropped == 1
-    assert names == {"pad", "late"}  # every function is named, even past the limit
+    assert names == {"pad", "late"}
 
 
 def test_a_unit_with_too_many_flows_is_read_again_in_halves() -> None:

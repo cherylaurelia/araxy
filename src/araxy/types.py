@@ -29,13 +29,6 @@ def split_lines(text: str) -> list[str]:
     return [line[:-1] if line.endswith("\r") else line for line in lines]
 
 
-# Characters inside one line that a reader may take for a line break. Shown to agents as a space,
-# so text after them cannot pose as a line without a line number. All of them count as whitespace
-# when evidence is compared, so quotes still match.
-# Characters that end a line in some languages but not for git: a lone CR ends a line for Python,
-# JavaScript, Java and C#; NEL, LS and PS for JavaScript or C#. Shown as a space, code after one
-# would look like part of a comment, so they are shown as visible markers. The other separators
-# are only whitespace in those languages.
 LINE_ENDS = {"\r": "[CR]", "\x85": "[NEL]", "\u2028": "[LS]", "\u2029": "[PS]"}
 _BREAKS = str.maketrans({**{ch: " " for ch in "\x0b\x0c\x1c\x1d\x1e"}, **LINE_ENDS})
 
@@ -74,8 +67,8 @@ class Unit:
     start_line: int
     end_line: int
     text: str
-    name: str = ""  # the function or class it holds, when known
-    part: int = 0  # the window number, when one line too long for a unit is cut into several
+    name: str = ""
+    part: int = 0
 
     @property
     def id(self) -> str:
@@ -108,8 +101,8 @@ class EntryPoint:
     unit_id: str
     function: str
     line: int
-    input: str  # what is attacker-controlled, e.g. "the `name` query parameter"
-    reason: str  # why it is reachable by an attacker
+    input: str
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -117,10 +110,10 @@ class Flow:
     """Step 2 output: attacker-controlled data reaching an operation that is dangerous if the data is hostile."""
 
     entry: EntryPoint
-    sink: str  # the dangerous operation, e.g. "subprocess.run(cmd, shell=True)"
+    sink: str
     sink_line: int
-    path: tuple[str, ...] = ()  # the hops from entry to sink, in order, one short sentence each
-    sanitizers: tuple[str, ...] = ()  # checks or encodings seen on the way (may be insufficient)
+    path: tuple[str, ...] = ()
+    sanitizers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,9 +121,9 @@ class Hypothesis:
     """Step 3 output: a concrete claim that a flow is exploitable."""
 
     flow: Flow
-    cwe: str  # "CWE-78"
+    cwe: str
     title: str
-    attacker_input: str  # the shape of input that triggers it
+    attacker_input: str
     impact: str
     preconditions: tuple[str, ...] = ()
 
@@ -151,7 +144,7 @@ class Verdict:
     status: VerdictStatus
     reasoning: str
     evidence: tuple[Evidence, ...] = ()
-    confidence: float = 0.0  # 0..1
+    confidence: float = 0.0
 
 
 @dataclass
@@ -168,23 +161,15 @@ class Finding:
     end_line: int
     description: str
     impact: str
-    reproduction: str  # how the flaw is triggered, in words; never a weaponised exploit
+    reproduction: str
     fix: str
     evidence: list[Evidence] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
-    introduced_by_change: bool | None = None  # PR mode: did the change touch this flow?
-    # Where the flow runs in the reviewed unit: that unit's file, and the lines from the entry
-    # point to the sink (0 when unknown). PR mode uses it: a change that edits any line in
-    # between (a new source of input, a removed check) has touched the flaw, even when the
-    # quoted sink line is old.
+    introduced_by_change: bool | None = None
     flow_file: str = ""
     flow_line: int = 0
     flow_end_line: int = 0
-    # Set by the bug-review line (araxy.review): the kind of defect ("logic", "crash", "api", ...).
-    # Empty for findings of the security line, which carry a CWE instead.
     category: str = ""
-    # Set by the claim-graph engine: (file, first line, last line) of every hop of the chain, so a
-    # change in the middle of any hop (a removed check in a helper) counts as touching the flaw.
     hop_spans: list[tuple[str, int, int]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -204,8 +189,6 @@ class ScanResult:
     """Everything a scan produced."""
 
     findings: list[Finding] = field(default_factory=list)
-    # counters: units, entry_points, flows, hypotheses, confirmed, refuted, uncertain,
-    # dropped_evidence, errors, llm_calls, prompt_tokens, completion_tokens, seconds
     stats: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     budget_exhausted: bool = False

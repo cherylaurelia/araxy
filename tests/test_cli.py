@@ -136,7 +136,6 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-# --- scan: exit codes -------------------------------------------------------------------------
 
 
 def test_scan_clean_exits_0_and_writes_markdown(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -144,7 +143,7 @@ def test_scan_clean_exits_0_and_writes_markdown(swarm: type[FakeSwarm], project:
     out, err = capsys.readouterr()
     assert out.startswith("# Araxy security review")
     assert "No vulnerabilities found" in out
-    assert "reviewing" in err  # progress goes to stderr only
+    assert "reviewing" in err
     assert "reviewing" not in out
 
 
@@ -161,7 +160,7 @@ def test_scan_wires_files_units_symbols_and_options(swarm: type[FakeSwarm], proj
     assert instance.kwargs["min_confidence"] == 0.75
     assert instance.kwargs["budget"].max_calls == 40
     assert instance.kwargs["budget"].max_tokens == 5000
-    assert len(instance.kwargs["symbols"]) >= 2  # run and helper are indexed
+    assert len(instance.kwargs["symbols"]) >= 2
     assert instance.units and all(u.file == "app.py" for u in instance.units)
     covered = set()
     for unit in instance.units:
@@ -241,7 +240,6 @@ def test_empty_directory_scans_nothing(swarm: type[FakeSwarm], tmp_path: Path) -
     assert swarm.instances[0].units == []
 
 
-# --- formats and output ------------------------------------------------------------------------
 
 
 def test_markdown_report_lists_finding(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -323,7 +321,6 @@ def test_progress_strips_terminal_escapes(swarm: type[FakeSwarm], project: Path,
     assert "title" in err and "red" in err
 
 
-# --- dry run -----------------------------------------------------------------------------------
 
 
 def forbid_models(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -387,7 +384,6 @@ def test_dry_run_needs_no_environment(project: Path, monkeypatch: pytest.MonkeyP
     assert cli.main(["scan", str(project), "--dry-run"]) == 0
 
 
-# --- configuration -----------------------------------------------------------------------------
 
 
 def test_missing_environment_variables_exit_2(swarm: type[FakeSwarm], project: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -440,7 +436,6 @@ def test_injected_model_ignores_environment(swarm: type[FakeSwarm], project: Pat
     assert swarm.instances[0].model is model
 
 
-# --- usage errors ------------------------------------------------------------------------------
 
 
 def test_bad_path_exits_2(swarm: type[FakeSwarm], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -467,9 +462,9 @@ def test_path_that_is_a_file_exits_2(swarm: type[FakeSwarm], project: Path) -> N
         ["scan", "--min-confidence", "-0.1"],
         ["scan", "--fail-on", "info"],
         ["scan", "a", "b"],
-        ["scan", "--max"],  # no abbreviations
-        ["pr"],  # --base is required
-        ["bench"],  # the cases file is required
+        ["scan", "--max"],
+        ["pr"],
+        ["bench"],
     ],
 )
 def test_usage_errors_exit_2(swarm: type[FakeSwarm], argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
@@ -492,7 +487,6 @@ def test_version_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
     assert "araxy" in capsys.readouterr().out
 
 
-# --- the API key -------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -583,14 +577,13 @@ def test_api_key_never_printed_with_real_model(
         assert SECRET not in out and SECRET not in err
 
 
-# --- pr mode -----------------------------------------------------------------------------------
 
 
 def test_pr_reviews_only_touched_units(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(["pr", str(repo), "--base", "base", "-q"]) == 0
     units = swarm.instances[0].units
     assert units
-    assert all(u.end_line >= 12 for u in units)  # every unit overlaps the added lines 12-15
+    assert all(u.end_line >= 12 for u in units)
     assert set(swarm.instances[0].kwargs["files"]) == {"app.py"}
     assert "base...HEAD" in capsys.readouterr().out
 
@@ -665,7 +658,6 @@ def test_pr_dry_run(repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.
     assert "app.py" in out
 
 
-# --- include / exclude -------------------------------------------------------------------------
 
 
 def test_include_and_exclude(swarm: type[FakeSwarm], project: Path) -> None:
@@ -679,7 +671,6 @@ def test_include_and_exclude(swarm: type[FakeSwarm], project: Path) -> None:
     assert swarm.instances[-1].kwargs["files"] == {}
 
 
-# --- bench -------------------------------------------------------------------------------------
 
 
 def write_cases(path: Path, repo: str, cases: list[dict[str, Any]] | None = None) -> Path:
@@ -794,7 +785,6 @@ def test_bench_output_file(swarm: type[FakeSwarm], repo: Path, tmp_path: Path, c
     assert capsys.readouterr().out == ""
 
 
-# --- the swarm stub's contract -----------------------------------------------------------------
 
 
 def test_fake_matches_swarm_signature() -> None:
@@ -807,7 +797,6 @@ def test_fake_matches_swarm_signature() -> None:
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY
 
 
-# --- review fixes -------------------------------------------------------------------------------
 
 EVIL = "import os\n\n\ndef run(request):\n    cmd = request.args['cmd']\n    return os.system(cmd)\n"
 
@@ -824,7 +813,6 @@ def test_pr_reviews_changed_files_that_look_vendored_or_generated(swarm: type[Fa
     git(repo, "commit", "-q", "-m", "sneaky")
     assert run(["pr", str(repo), "--base", "base", "-q"]) == 0
     assert {"vendor/evil.py", "gen.py"} <= reviewed(swarm)
-    # a full scan still leaves vendored and generated code alone
     assert run(["scan", str(repo), "-q"]) == 0
     assert reviewed(swarm) == {"app.py"}
 
@@ -894,8 +882,6 @@ def test_a_lone_surrogate_in_model_text_still_produces_a_report(swarm: type[Fake
 
 
 def test_pr_fails_on_an_old_sink_the_change_armed(swarm: type[FakeSwarm], repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # The quoted sink (line 6) is older than the change, but the change touched the flow: the
-    # lookup function added at lines 12-15 is where this finding's flow runs.
     armed = finding("critical", line=6, title="Old sink, new input")
     armed.flow_file, armed.flow_line, armed.flow_end_line = "app.py", 6, 14
     swarm.result = ScanResult(findings=[armed])
@@ -903,7 +889,6 @@ def test_pr_fails_on_an_old_sink_the_change_armed(swarm: type[FakeSwarm], repo: 
     assert json.loads(capsys.readouterr().out)["findings"][0]["introduced_by_change"] is True
 
 
-# --- the graph engine, traces and the bug review from the command line ------------------------------
 
 
 def _graph_model(system: str, user: str) -> str:
@@ -981,15 +966,12 @@ def test_pr_bug_review_reports_a_defect_in_a_changed_config_file(repo: Path, cap
     assert any("+2| max.price=1OO" in user and "Add price limits" in user for user in seen)
 
 
-# --- findings of the 2026-11-28 security review ------------------------------------------------
 
 
 def test_pr_reviews_the_committed_text_of_a_changed_file(swarm: type[FakeSwarm], repo: Path) -> None:
-    # F3: a committed working-tree-encoding (or a case clash on macOS) makes the file on disk
-    # differ from the blob git diffed. The review must see what was committed.
     (repo / "app.py").write_text((repo / "app.py").read_text() + "\n\ndef bad(request):\n    return eval(request.args['q'])\n")
     git(repo, "commit", "-q", "-am", "bad")
-    (repo / "app.py").write_bytes((repo / "app.py").read_text().encode("cp037"))  # EBCDIC, as working-tree-encoding=IBM037 writes it
+    (repo / "app.py").write_bytes((repo / "app.py").read_text().encode("cp037"))
     assert run(["pr", str(repo), "--base", "base", "-q"]) == 0
     texts = [u.text for u in swarm.instances[0].units]
     assert any("eval(request.args['q'])" in text for text in texts)
@@ -998,7 +980,6 @@ def test_pr_reviews_the_committed_text_of_a_changed_file(swarm: type[FakeSwarm],
 def test_a_report_is_not_written_through_a_symlinked_directory_in_the_reviewed_tree(
     swarm: type[FakeSwarm], project: Path, tmp_path: Path
 ) -> None:
-    # F21: the author of a change can commit reports/ as a symlink to a directory elsewhere.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (project / "reports").symlink_to(elsewhere, target_is_directory=True)
