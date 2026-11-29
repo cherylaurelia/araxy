@@ -113,18 +113,25 @@ def enclosing_definition(unit: Unit, line: int) -> tuple[int, int, str] | None:
     index = line - unit.start_line
     if index >= len(lines):
         return None
-    finder = _finder_for(_canonical_language(unit.language), lines)
+    language = _canonical_language(unit.language)
+    finder = _finder_for(language, lines)
+    levels = [0]
+    if language in ("python", "ruby"):
+        levels = sorted({_indent(text) for text in lines[: index + 1] if text.strip()})
     found: _Block | None = None
-    blocks = finder(0, len(lines) - 1, 0)
-    for _ in range(_MAX_NESTING + 1):
-        block = next((b for b in blocks if b.start <= index <= b.end), None)
-        if block is None:
+    for level in levels:
+        blocks = finder(0, len(lines) - 1, level)
+        for _ in range(_MAX_NESTING + 1):
+            block = next((b for b in blocks if b.start <= index <= b.end), None)
+            if block is None:
+                break
+            found = block
+            inner = block.inner
+            if not inner or not block.start < inner[0] <= inner[1] <= block.end:
+                break
+            blocks = finder(*inner)
+        if found:
             break
-        found = block
-        inner = block.inner
-        if not inner or not block.start < inner[0] <= inner[1] <= block.end:
-            break
-        blocks = finder(*inner)
     if found is None or not found.name:
         return None
     return unit.start_line + found.start, unit.start_line + found.end, found.name
