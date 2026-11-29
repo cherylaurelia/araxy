@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 from typing import Any
+from urllib.parse import quote
 
 from . import __version__
 from .types import Finding, ScanResult
@@ -21,11 +22,15 @@ def _rule_id(finding: Finding) -> str:
     return cwe or _UNCLASSIFIED
 
 
+def _rel(path: str) -> str:
+    rel = str(path).replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel.lstrip("/")
+
+
 def _uri(path: str) -> str:
-    uri = str(path).replace("\\", "/")
-    while uri.startswith("./"):
-        uri = uri[2:]
-    return uri.lstrip("/")
+    return quote(_rel(path), safe="/", errors="replace")
 
 
 def _line(value: Any) -> int:
@@ -52,7 +57,7 @@ def _fingerprint(finding: Finding, seen: dict[str, int]) -> str:
     code scanning does not fold them into one alert.
     """
     quotes = sorted({" ".join(str(e.quote).split()) for e in finding.evidence})
-    key = "\0".join((str(finding.cwe), _uri(finding.file), str(finding.title), *quotes))
+    key = "\0".join((str(finding.cwe), _rel(finding.file), str(finding.title), *quotes))
     occurrence = seen.get(key, 0)
     seen[key] = occurrence + 1
     if occurrence:
