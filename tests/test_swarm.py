@@ -286,3 +286,19 @@ def test_findings_carry_the_span_from_entry_point_to_sink() -> None:
     run = next(f for f in result.findings if f.title == "Command injection in run")
     assert run.flow_file == "app.py"
     assert (run.flow_line, run.flow_end_line) == (line_of("app.py", 'args["cmd"]'), line_of("app.py", "os.system"))
+
+
+def test_entry_points_past_the_cap_make_the_scan_incomplete() -> None:
+    # F22: entry points the surface step cuts off must not pass for a complete review.
+    inner = Script()
+    line = line_of("app.py", 'args["cmd"]')
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(SurfaceAgent.SYSTEM) and 'file="app.py"' in user:
+            return json.dumps({"entry_points": [
+                {"function": "run", "line": line, "input": f"p{k}", "reason": "route"} for k in range(14)
+            ]})
+        return inner(system, user)
+
+    result = Swarm(ScriptedModel(reply), files=FILES, symbols=SymbolIndex(SOURCES)).scan(units())
+    assert any("entry points past the first" in e for e in result.errors)

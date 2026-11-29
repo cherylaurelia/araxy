@@ -208,6 +208,8 @@ class Swarm:
                 raise BudgetExceeded("budget spent before this unit started")
             entries = self.surface.run(unit)
             outcome.reviewed = True
+            if getattr(entries, "dropped", 0):  # a cut lead list is an incomplete review, not a clean one
+                self._failed(unit, outcome, f"{entries.dropped} entry points past the first {len(entries)} were not traced")
             self._emit("entries", {"unit_id": unit.id, "entries": entries})
             outcome.counts["entry_points"] += len(entries)
             for part in leads.map(lambda entry: self._lead(unit, entry), entries):
@@ -276,6 +278,8 @@ class Swarm:
             self._failed(unit, outcome, f"entry at line {entry.line}: {exc}")
             return
         self._emit("flows", {"unit_id": unit.id, "entry": entry, "flows": trace.flows})
+        if getattr(trace, "dropped", 0):
+            self._failed(unit, outcome, f"entry at line {entry.line}: {trace.dropped} flows past the first {len(trace.flows)} were not checked")
         for flow in trace.flows:
             outcome.counts["flows"] += 1
             try:
