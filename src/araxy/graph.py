@@ -1037,8 +1037,11 @@ class GraphSwarm:
                 self._emit("facts", {"unit_id": unit.id, "flows": extra, "repair": True})
                 return extra
 
-            def same(f: Flow) -> tuple[str, int, int, str, str]:
-                return (f.file, f.start.line, f.end.line, f.end.kind, _last_name(f.end.name))
+            def same(f: Flow) -> tuple[str, str, str, int, int, str, str]:
+                # The start's kind and, for a parameter, its name: a second reading may correct what a
+                # flow starts at, or add another parameter that reaches the same line.
+                return (f.file, f.start.kind, f.start.name if f.start.kind == "param" else "", f.start.line, f.end.line,
+                        f.end.kind, _last_name(f.end.name))
 
             known = {same(f) for f in flows}
             for extra in pool.map(repair, repairs.items()):
