@@ -154,9 +154,9 @@ def marked(unit: Unit, added: Ranges) -> str:
 
 
 def fence_change(unit: Unit, added: Ranges, removed: Removed) -> str:
-    """The unit with change marks, and before it the lines the change deleted there."""
+    """The unit with change marks, and before it `removed`: the lines the change deleted there."""
     parts: list[str] = []
-    gone = [(n, text) for n, text in removed if unit.start_line <= n <= unit.end_line + 1][:_REMOVED_LINES]
+    gone = list(removed)[:_REMOVED_LINES]
     if gone:
         rows = [f"before line {n}: {defang(text.translate(_BREAKS)[:_LINE_CHARS])}" for n, text in gone]
         parts.append("<removed>\n" + "\n".join(rows) + "\n</removed>")
@@ -566,7 +566,8 @@ class ReviewSwarm:
             ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-review") as pool,
             ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="araxy-check") as checks,
         ):
-            outcomes = list(pool.map(lambda unit: self._review(unit, stop, checks), units))
+            gone = [self._removed_for(unit, units) for unit in units]
+            outcomes = list(pool.map(lambda unit, rows: self._review(unit, stop, checks, rows), units, gone))
         after = self.budget.summary()
         stats: dict[str, Any] = {"units": sum(o.reviewed for o in outcomes), "units_total": len(units)}
         for name in _COUNTERS:
@@ -609,6 +610,23 @@ class ReviewSwarm:
                        if not any(lo <= n <= hi for lo, hi in self.added.get(path, ()))]
             changed[path] = ranges
         return changed
+
+    def _removed_for(self, unit: Unit, units: Sequence[Unit]) -> list[tuple[int, str]]:
+        """The lines the change deleted in or just before `unit`, and those in a gap no unit covers
+        (blank lines between units, or before the first or after the last): the units on either
+        side show those, as `units_touching` picked them for it."""
+        mine = [u for u in units if u.file == unit.file]
+        rows: list[tuple[int, str]] = []
+        for n, text in self.removed.get(unit.file, ()):
+            if any(u.start_line <= n <= u.end_line + 1 for u in mine):
+                if unit.start_line <= n <= unit.end_line + 1:
+                    rows.append((n, text))
+                continue
+            above = max((u.end_line for u in mine if u.end_line < n), default=None)
+            below = min((u.start_line for u in mine if u.start_line > n), default=None)
+            if unit.end_line == above or unit.start_line == below:
+                rows.append((n, text))
+        return rows
 
     def _emit(self, kind: str, data: dict[str, Any]) -> None:
         if self._on_event is None:
@@ -725,11 +743,10 @@ class ReviewSwarm:
                 break
         return context
 
-    def _review(self, unit: Unit, stop: threading.Event, checks: ThreadPoolExecutor) -> _Outcome:
+    def _review(self, unit: Unit, stop: threading.Event, checks: ThreadPoolExecutor, removed: Removed) -> _Outcome:
         outcome = _Outcome()
         self._emit("unit_start", {"unit_id": unit.id})
         added = self.added.get(unit.file, ())
-        removed = self.removed.get(unit.file, ())
         try:
             if stop.is_set():
                 raise BudgetExceeded("budget spent before this unit started")
@@ -762,8 +779,12 @@ class ReviewSwarm:
             context += [c for c in called if all((c.file, c.start_line) != (x.file, x.start_line) for x in context)]
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
-            shown = (lambda s: self._window(unit, s.line)) if self.strong else (lambda s: unit)
-            for part in checks.map(lambda s: self._check(shown(s), s, added, removed, context), suspects):
+            def check(s: Suspect) -> _Outcome:
+                view = self._window(unit, s.line) if self.strong else unit
+                rows = removed if view is unit else [r for r in removed if view.start_line <= r[0] <= view.end_line + 1]
+                return self._check(view, s, added, rows, context)
+
+            for part in checks.map(check, suspects):
                 outcome.findings.extend(part.findings)
                 outcome.errors.extend(part.errors)
                 for name, value in part.counts.items():
