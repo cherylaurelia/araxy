@@ -68,9 +68,12 @@ _PRINTS = re.compile(r"^(?:print|println|puts|echo)$", re.IGNORECASE)
 # negates the attack ("no escaping is needed", "no way around the check", "cannot escape") survives.
 _LACKED = r"(?:validation|sanitis\w+|sanitiz\w+|checks?|checking|escaping|allow-?list\w*|verification|restrictions?|bounds?|protection)"
 _DONE = r"(?:validat\w*|sanitis\w*|sanitiz\w*|check\w*|escaped|escaping|allow-?list\w*|verif\w*|restrict\w*|bound\w*|protect\w*)"
+_QUALIFIERS = r"(?:(?:any|an?|the)\s+(?:(?:form|kind|sort|type)s?\s+of\s+)?)?(?:[\w-]+\s+){0,2}"
+_PERFORMS = r"(?:(?:perform|apply|do|have|use|run|call|enforce|implement|include|add|make|carry\s+out)\s+(?:(?:any|an?|the|all|proper|adequate|sufficient)\s+){0,2})?"
 _ARGUES_THE_ATTACK = re.compile(
-    rf"\b(?:no|without|missing|lacks?|lacking|absent)\s+(?:\w+\s+)?{_LACKED}\b(?!\s+(?:(?:is|are)\s+)?(?:needed|necessary|required)\b)"
-    rf"|\b(?:not|never)\s+(?:(?:be|been|being|yet|\w+ly)\s+)?{_DONE}\b"
+    rf"\b(?:no|without|missing|lacks?|lacking|absent)\s+{_QUALIFIERS}{_LACKED}\b(?!\s+(?:(?:is|are)\s+)?(?:needed|necessary|required)\b)"
+    rf"|\b(?:not|never)\s+(?:(?:be|been|being|yet|\w+ly)\s+){{0,2}}{_PERFORMS}(?:\w+-)?{_DONE}\b"
+    r"|\b(?:does|do|did)\s+not\s+(?:\w+ly\s+)?escap\w*\b"
     rf"|\b(?:nothing|nobody|fails?\s+to)\s+(?:\w+ly\s+)?(?:{_DONE}|escap\w*)\b"
     r"|\ballow(?:s|ing)\b[^.;]{0,50}\b(?:injection|traversal|attacker|arbitrary|escape)\b"
     r"|\b(?:is|are|remains?)\s+vulnerable\b",
