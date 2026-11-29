@@ -178,7 +178,7 @@ def _check_ref(ref: str) -> None:
 
 
 def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
-    """`git diff --unified=0 --no-color --no-ext-diff --text base...head` run in `root`.
+    """`git diff --unified=0 --no-color --no-ext-diff --no-renames --text base...head` run in `root`.
 
     Argument list, no shell, with a timeout, through araxy.gitrun (hostile repository config
     and attributes are switched off). Reject a base or head that starts with "-" or
@@ -193,6 +193,8 @@ def git_diff(root: str | Path, base: str, head: str = "HEAD") -> str:
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
+        "--submodule=short",  # never diff inside a submodule: that runs git with its own config
+        "--no-renames",  # a moved file is new code here: a rename must not hide its lines
         "--text",  # a checked-in .gitattributes ("*.py -diff") must not hide a file as "binary"
         "--no-relative",
         "--src-prefix=a/",
@@ -219,8 +221,30 @@ def _touches(start: int, end: int, ranges: Sequence[tuple[int, int]]) -> bool:
 
 
 def units_touching(units: Sequence[Unit], changed: ChangedLines) -> list[Unit]:
-    """The units that overlap at least one changed line, in their original order."""
-    return [u for u in units if _touches(u.start_line, u.end_line, changed.get(u.file, ()))]
+    """The units that overlap at least one changed line, in their original order.
+
+    A changed range that falls in no unit (a deleted line between blank lines, which the
+    chunker trims away) selects the nearest unit on each side instead, so a deletion at a unit
+    boundary is still reviewed.
+    """
+    chosen: set[int] = set()
+    by_file: dict[str, list[int]] = {}
+    for index, unit in enumerate(units):
+        by_file.setdefault(unit.file, []).append(index)
+    for path, ranges in changed.items():
+        indexes = by_file.get(path, [])
+        for start, end in ranges:
+            hit = [i for i in indexes if _touches(units[i].start_line, units[i].end_line, ((start, end),))]
+            if hit:
+                chosen.update(hit)
+                continue
+            before = [i for i in indexes if units[i].end_line < start]
+            after = [i for i in indexes if units[i].start_line > end]
+            if before:
+                chosen.add(max(before, key=lambda i: units[i].end_line))
+            if after:
+                chosen.add(min(after, key=lambda i: units[i].start_line))
+    return [unit for index, unit in enumerate(units) if index in chosen]
 
 
 def mark_introduced(findings: Sequence[Finding], changed: ChangedLines) -> None:

@@ -32,7 +32,17 @@ def split_lines(text: str) -> list[str]:
 # Characters inside one line that a reader may take for a line break. Shown to agents as a space,
 # so text after them cannot pose as a line without a line number. All of them count as whitespace
 # when evidence is compared, so quotes still match.
-_BREAKS = str.maketrans({ch: " " for ch in "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"})
+# Characters that end a line in some languages but not for git: a lone CR ends a line for Python,
+# JavaScript, Java and C#; NEL, LS and PS for JavaScript or C#. Shown as a space, code after one
+# would look like part of a comment, so they are shown as visible markers. The other separators
+# are only whitespace in those languages.
+LINE_ENDS = {"\r": "[CR]", "\x85": "[NEL]", "\u2028": "[LS]", "\u2029": "[PS]"}
+_BREAKS = str.maketrans({**{ch: " " for ch in "\x0b\x0c\x1c\x1d\x1e"}, **LINE_ENDS})
+
+
+def shown(line: str) -> str:
+    """One line as the agents are shown it."""
+    return line.translate(_BREAKS)
 
 
 def _numbered(text: str, start_line: int, end_line: int) -> str:
