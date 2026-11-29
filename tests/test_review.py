@@ -150,6 +150,32 @@ def test_one_failing_check_loses_that_suspect_only() -> None:
     assert len(result.findings) == 1 and len(result.errors) == 1 and "suspect at line 9" in result.errors[0]
 
 
+def test_focused_spotter_passes_add_their_own_suspects_and_repeats_are_checked_once() -> None:
+    from araxy.review import LENSES
+
+    asked: list[str] = []
+    inner = script()
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(SpotterAgent.SYSTEM):
+            asked.append(user)
+            if "look ONLY for these defects" in user and LENSES[1].split(":")[0] in user:
+                return json.dumps({"defects": [
+                    {"line": 3, "kind": "logic", "claim": "The discount check is inverted.", "reason": "again"},
+                    {"line": 4, "kind": "logic", "claim": "A discount of 1.5 raises the price.", "reason": "r"},
+                ], "needs": []})
+            if "look ONLY for these defects" in user:
+                raise LLMError("pass failed")
+        return inner(system, user)
+
+    result = ReviewSwarm(ScriptedModel(reply), files={"shop.py": CODE}, added=ADDED, removed=REMOVED, spotters=3).scan([unit()])
+    assert len(asked) == 3 and "look ONLY" not in asked[0]
+    assert result.stats["suspects"] == 3  # the repeated claim at line 3 is checked once
+    assert any("focused spotter pass 1" in e for e in result.errors) and result.stats["units"] == 1
+    with pytest.raises(ValueError):
+        ReviewSwarm(ScriptedModel(reply), files={}, added={}, spotters=5)
+
+
 def test_a_failing_spotter_is_an_error_for_that_unit() -> None:
     def broken(system: str, user: str) -> str:
         raise LLMError("server down")
@@ -277,3 +303,28 @@ def test_the_comment_limit_never_hides_a_finding_the_change_introduced() -> None
 def test_a_deletion_counts_as_a_change_when_ranking_for_the_limit() -> None:
     swarm = ReviewSwarm(ScriptedModel([]), files={}, added={"a.py": [(3, 3)]}, removed={"a.py": [(3, "x"), (8, "y")]})
     assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}  # line 3 was replaced; line 8 lost its neighbour above
+
+
+def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None:
+    from araxy.review import changed_calls
+    from araxy.symbols import SymbolIndex
+
+    helper = SourceFile("users.py", "python", "def lookup(user, strict):\n    return user.profile if strict else None\n")
+    code = "def show(user):\n    p = lookup(user)\n    return render(p)\n"
+    (u,) = chunk_file(SourceFile("view.py", "python", code))
+    assert changed_calls(u, [(2, 2)]) == ["lookup"]  # only + lines count
+    seen: list[str] = []
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(SpotterAgent.SYSTEM):
+            seen.append(user)
+            return json.dumps({"defects": [], "needs": []})
+        raise AssertionError("no suspects, so no checks")
+
+    files = {"view.py": code, "users.py": helper.text}
+    symbols = SymbolIndex([helper, SourceFile("view.py", "python", code)])
+    ReviewSwarm(ScriptedModel(reply), files=files, added={"view.py": [(2, 2)]}, symbols=symbols, spotter_context=True).scan([u])
+    assert 'symbol="lookup" file="users.py"' in seen[0] and "def lookup(user, strict):" in seen[0]
+    seen.clear()
+    ReviewSwarm(ScriptedModel(reply), files=files, added={"view.py": [(2, 2)]}, symbols=symbols).scan([u])
+    assert "<context" not in seen[0]  # off by default

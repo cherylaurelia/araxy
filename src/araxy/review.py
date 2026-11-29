@@ -14,6 +14,7 @@ untrusted.
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -53,6 +54,44 @@ Reply with a single JSON object and nothing else."""
 EventHandler = Callable[[str, dict[str, Any]], None]
 Ranges = Sequence[tuple[int, int]]
 Removed = Sequence[tuple[int, str]]  # (the new-file line the deleted line stood before, its text)
+
+
+# Narrower passes for the spotter, one call each, after the first broad pass. A small model asked to
+# look for everything lists the most obvious few; asked for one family of defects, it looks harder.
+LENSES: tuple[str, ...] = (
+    "logic and api: a wrong or inverted condition; the wrong variable, field or object; a call to the "
+    "wrong function or method (for example the method calling itself, or the outer object, where a "
+    "delegate or helper was meant); missing, extra or swapped arguments; a value of the wrong type for "
+    "what is done with it (a date or string treated as a number, a list as a single value); a changed "
+    "name, signature or return value whose other users now break; an import of something that does not exist.",
+    "state and failure: a value that can be null, None, undefined or empty; an error that escapes or is "
+    "swallowed; a check and a later write that a concurrent request can interleave (two requests both "
+    "pass a limit, use the same token, or create a duplicate); a cache, counter or flag that is set before "
+    "the operation it records succeeds, never cleared, or keyed so that two different things collide; "
+    "a loop that may not end; a resource, listener or object URL that is never released.",
+    "text and consistency: a typo in an identifier, key, property or message; a message, log line, "
+    "comment or document that describes something other than what the code does; a name that says the "
+    "opposite of what the thing is; a comparison that is case- or format-sensitive where the values are not; "
+    "an option or setting the change ignores.",
+)
+
+
+_CALL = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+_NOT_CALLS = frozenset({"if", "for", "while", "switch", "return", "catch", "function", "def", "class", "new", "await",
+                        "typeof", "sizeof", "elif", "and", "or", "not", "in", "print", "super", "this", "self"})
+AUTO_CONTEXT = 4  # most definitions fetched for the spotter from the calls on changed lines
+_AUTO_LINES = 40
+
+
+def changed_calls(unit: Unit, added: Ranges) -> list[str]:
+    """Names called on the lines a change added or edited in `unit`, in order, without repeats."""
+    names: list[str] = []
+    for offset, text in enumerate(split_lines(unit.text)):
+        if _changed(unit.start_line + offset, added):
+            for name in _CALL.findall(text):
+                if name not in _NOT_CALLS and len(name) > 2 and name not in names:
+                    names.append(name)
+    return names
 
 
 @dataclass(frozen=True)
@@ -206,11 +245,16 @@ Reply with exactly this JSON shape:
     }
 
     def run(
-        self, unit: Unit, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = (), about: str = ""
+        self, unit: Unit, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = (), about: str = "",
+        focus: str = "",
     ) -> tuple[list[Suspect], list[str]]:
         """Ask once. Keep suspects whose line is inside the unit, de-duplicated by (line, claim);
-        at most MAX_SUSPECTS. Needs are plain identifiers, at most MAX_NEEDS."""
+        at most MAX_SUSPECTS. Needs are plain identifiers, at most MAX_NEEDS. `focus`, when given,
+        narrows this pass to one family of defects (see LENSES)."""
         parts = ["Find the defects this pull request introduces in the code below. Reply with the JSON object only."]
+        if focus.strip():
+            parts.append("Other reviewers cover everything else. In this pass look ONLY for these defects, and "
+                         f"look hard, line by line through the changed code: {focus.strip()}")
         if about.strip():
             parts.append(f"<pull-request>\n{defang(_text(about, 300))}\n</pull-request>")
         parts.append(fence_change(unit, added, removed))
@@ -418,13 +462,19 @@ class ReviewSwarm:
         min_confidence: float = 0.6,
         about: str = "",
         max_findings: int | None = None,
+        spotters: int = 1,
+        spotter_context: bool = False,
         on_event: EventHandler | None = None,
     ):
         if concurrency < 1:
             raise ValueError("concurrency must be at least 1")
         if max_findings is not None and max_findings < 1:
             raise ValueError("max_findings must be at least 1")
+        if not 1 <= spotters <= 1 + len(LENSES):
+            raise ValueError(f"spotters must be between 1 and {1 + len(LENSES)}")
         self.max_findings = max_findings
+        self.focuses = ("",) + LENSES[: spotters - 1]
+        self.spotter_context = spotter_context
         self.files = dict(files)
         self.added = {path: list(ranges) for path, ranges in added.items()}
         self.removed = {path: list(rows) for path, rows in (removed or {}).items()}
@@ -516,6 +566,21 @@ class ReviewSwarm:
                     context.append(snippet)
         return context
 
+    def _called_context(self, unit: Unit, added: Ranges) -> list[Snippet]:
+        """Definitions, outside this unit, of functions the changed lines call: the spotter can then
+        see a callee's parameters and behaviour. Plain lookups in the symbol index; no model."""
+        context: list[Snippet] = []
+        if self.symbols is None:
+            return context
+        for name in changed_calls(unit, added):
+            for snippet in self.symbols.lookup(name, limit=1, prefer_file=unit.file, context_lines=_AUTO_LINES):
+                inside = snippet.file == unit.file and snippet.start_line >= unit.start_line and snippet.end_line <= unit.end_line
+                if not inside and all((c.file, c.start_line) != (snippet.file, snippet.start_line) for c in context):
+                    context.append(snippet)
+            if len(context) == AUTO_CONTEXT:
+                break
+        return context
+
     def _review(self, unit: Unit, stop: threading.Event, checks: ThreadPoolExecutor) -> _Outcome:
         outcome = _Outcome()
         self._emit("unit_start", {"unit_id": unit.id})
@@ -524,9 +589,28 @@ class ReviewSwarm:
         try:
             if stop.is_set():
                 raise BudgetExceeded("budget spent before this unit started")
-            suspects, needs = self.spotter.run(unit, added, removed, about=self.about)
+            suspects: list[Suspect] = []
+            needs: list[str] = []
+            seen: set[tuple[int, str]] = set()
+            called = self._called_context(unit, added) if self.spotter_context else []
+            for number, focus in enumerate(self.focuses):
+                try:
+                    found, wanted = self.spotter.run(unit, added, removed, called, about=self.about, focus=focus)
+                except LLMError as exc:
+                    if number == 0:
+                        raise
+                    self._failed(unit, outcome, f"focused spotter pass {number}: {exc}")  # the broad pass still counts
+                    continue
+                for suspect in found:
+                    key = (suspect.line, suspect.claim.lower())
+                    if key not in seen:
+                        seen.add(key)
+                        suspects.append(suspect)
+                needs.extend(n for n in wanted if n not in needs)
+            needs = needs[:MAX_NEEDS]
             outcome.reviewed = True
             context = self._context(unit, needs)
+            context += [c for c in called if all((c.file, c.start_line) != (x.file, x.start_line) for x in context)]
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
             for part in checks.map(lambda s: self._check(unit, s, added, removed, context), suspects):

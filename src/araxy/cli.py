@@ -124,6 +124,14 @@ def _build_parser() -> _Parser:
         help="pr with --review bugs or all: report at most N defects, the most severe and certain first (default 5)",
     )
     common.add_argument("--about", metavar="TEXT", default="", help="pr: the pull request's title, for the bug reviewers")
+    common.add_argument(
+        "--spotters", type=_int_at_least(1), default=1, metavar="N",
+        help="pr with --review bugs or all: spotter passes per unit, the first broad and the rest each on one family of defects (1 to 4, default 1)",
+    )
+    common.add_argument(
+        "--spotter-context", action="store_true",
+        help="pr with --review bugs or all: show the spotter the definitions of functions the changed lines call",
+    )
     common.add_argument("--base-url", help="server URL; overrides ARAXY_BASE_URL")
     common.add_argument("--dry-run", action="store_true", help="list what would be reviewed; no model calls")
     common.add_argument("--trace", metavar="FILE", help="write what every step said, one JSON object per line")
@@ -406,6 +414,8 @@ def _review(
             min_confidence=args.min_confidence,
             about=getattr(args, "about", ""),
             max_findings=getattr(args, "max_comments", None),
+            spotters=min(getattr(args, "spotters", 1), 4),
+            spotter_context=getattr(args, "spotter_context", False),
             on_event=_Events(_Progress(console, len(plan.units)), trace),
         )
         result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all")
