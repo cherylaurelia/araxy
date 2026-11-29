@@ -20,13 +20,16 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from .llm import Completion, LLMError
+from .llm import Completion, CreditsExhausted, LLMError
 
 _RETRYABLE_STATUS = frozenset({408, 429})
 _EXCERPT_CHARS = 300
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 _BACKOFF_BASE = 1.0
 _BACKOFF_CAP = 30.0
+_IN_FLIGHT_BACKOFF_BASE = 8.0
+_IN_FLIGHT_BACKOFF_CAP = 60.0
+_IN_FLIGHT_SOURCE = "openrouter_in_flight_budget"
 _RETRY_AFTER_CAP = 120.0
 _USER_AGENT = "araxy/0.1"
 
@@ -75,6 +78,11 @@ class OpenAICompatModel:
     - Retries on 408/429/5xx and network errors with exponential backoff and jitter (honouring
       Retry-After), up to `max_retries`; anything else, or exhausted retries, raises LLMError
       with the status and a short body excerpt. Never include the API key in an error or log.
+    - HTTP 402 has two meanings. When the body says the in-flight limit was hit (OpenRouter
+      counts the cost of the requests still running against the balance), it is retried like a
+      429 but with a longer backoff, since it clears only when other requests finish. Any other
+      402 means the account is out of credit: it raises CreditsExhausted, and so does every
+      later call on this instance, without sending a request.
     - Token counts come from the response's `usage` when present, else 0.
     - `extra_body` is merged into every request, for provider switches the protocol does not
       standardise (for example {"reasoning": {"enabled": false}} to stop a model thinking before
@@ -127,6 +135,7 @@ class OpenAICompatModel:
         self._opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=_tls_context()))
         self._lock = threading.Lock()
         self._json_mode_supported = True
+        self._out_of_credit: str | None = None
 
     def __repr__(self) -> str:
         return f"OpenAICompatModel(url={self._url!r}, model={self.name!r})"
@@ -187,6 +196,9 @@ class OpenAICompatModel:
         fell_back = False
         attempt = 0
         while True:
+            with self._lock:
+                if self._out_of_credit is not None:
+                    raise CreditsExhausted(self._out_of_credit)
             body = dict(payload)
             if use_format:
                 body["response_format"] = {"type": "json_object"}
@@ -200,10 +212,18 @@ class OpenAICompatModel:
                 use_format = False
                 fell_back = True
                 continue
-            retryable = network_error is not None or status in _RETRYABLE_STATUS or 500 <= status <= 599
+            in_flight = status == 402 and _in_flight_limit(data)
+            if status == 402 and not in_flight:
+                message = f"out of credit: {self._describe(status, data, network_error, attempt)}"
+                with self._lock:
+                    self._out_of_credit = message
+                raise CreditsExhausted(message)
+            retryable = network_error is not None or in_flight or status in _RETRYABLE_STATUS or 500 <= status <= 599
             if not retryable or attempt >= self._max_retries:
                 raise LLMError(self._describe(status, data, network_error, attempt))
-            self._sleep(self._delay(attempt, headers.get("Retry-After") if headers else None))
+            retry_after = headers.get("Retry-After") if headers else None
+            base, cap = (_IN_FLIGHT_BACKOFF_BASE, _IN_FLIGHT_BACKOFF_CAP) if in_flight else (_BACKOFF_BASE, _BACKOFF_CAP)
+            self._sleep(self._delay(attempt, retry_after, base, cap))
             attempt += 1
 
     def _post(self, body: dict[str, Any]) -> tuple[int, bytes, Any, str | None]:
@@ -254,12 +274,15 @@ class OpenAICompatModel:
             truncated=truncated,
         )
 
-    def _delay(self, attempt: int, retry_after: str | None) -> float:
-        """Seconds to wait before the next attempt."""
+    def _delay(
+        self, attempt: int, retry_after: str | None, base: float = _BACKOFF_BASE, cap: float = _BACKOFF_CAP
+    ) -> float:
+        """Seconds to wait before the next attempt: Retry-After when given, else a jittered
+        exponential backoff from `base`, at most `cap`."""
         honoured = _parse_retry_after(retry_after)
         if honoured is not None:
             return min(honoured, _RETRY_AFTER_CAP)
-        ceiling = min(_BACKOFF_CAP, _BACKOFF_BASE * 2**attempt)
+        ceiling = min(cap, base * 2**attempt)
         return ceiling / 2 + random.uniform(0, ceiling / 2)
 
     def _describe(self, status: int, data: bytes, network_error: str | None, attempt: int) -> str:
@@ -288,6 +311,21 @@ def _read_limited(stream: Any) -> bytes:
     if declared.isdigit() and not stream.headers.get("Transfer-Encoding") and len(data) < int(declared):
         raise http.client.IncompleteRead(data, int(declared) - len(data))
     return data
+
+
+def _in_flight_limit(data: bytes) -> bool:
+    """Whether a 402 body says the in-flight limit was hit, rather than that the credit is gone."""
+    try:
+        error = json.loads(data.decode("utf-8")).get("error")
+    except (ValueError, RecursionError, AttributeError):
+        return False
+    if not isinstance(error, dict):
+        return False
+    metadata = error.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("limit_source") == _IN_FLIGHT_SOURCE:
+        return True
+    message = error.get("message")
+    return isinstance(message, str) and "in-flight" in message.lower().replace("in flight", "in-flight")
 
 
 def _count(value: Any) -> int:

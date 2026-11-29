@@ -15,6 +15,14 @@ class LLMError(Exception):
     """The model could not be reached, or would not give a usable answer."""
 
 
+class CreditsExhausted(LLMError):
+    """The provider refused the call because the account has run out of credit.
+
+    A model that raises it raises it again on every later call without sending a request, so
+    a scan stops spending as soon as the money is gone.
+    """
+
+
 @dataclass(frozen=True)
 class Completion:
     text: str

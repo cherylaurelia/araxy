@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from araxy.llm import ChatModel, Completion, LLMError
+from araxy.llm import ChatModel, Completion, CreditsExhausted, LLMError
 from araxy.llm_openai import OpenAICompatModel, _parse_retry_after
 
 SECRET = "sk-test-SECRET-key-0123456789"
@@ -710,3 +710,107 @@ def test_judge_runs_on_its_own_server_with_its_own_key(server: FakeServer) -> No
     assert server.seen[0].headers["authorization"] == "Bearer judge-key"
     assert server.seen[0].body["model"] == "judge"
     assert _load_model(args, env).name == "cheap"
+
+
+IN_FLIGHT = {
+    "error": {
+        "message": "This request would exceed your available credits given your current in-flight requests. "
+        "Retry after in-flight requests settle, or add credits.",
+        "code": 402,
+        "metadata": {"reason": "budget_exhausted", "limit_source": "openrouter_in_flight_budget"},
+    }
+}
+NO_CREDIT = {"error": {"message": "Insufficient credits. Add more using https://openrouter.ai/settings/credits", "code": 402}}
+OK_BODY = {"choices": [{"index": 0, "message": {"role": "assistant", "content": "paid for"}}]}
+
+
+class FakePost:
+    """Stands in for one HTTP attempt: each call pops the next (status, body, headers); the last repeats."""
+
+    def __init__(self, *replies: tuple[int, Any, dict[str, str]]) -> None:
+        self.replies = list(replies)
+        self.calls = 0
+
+    def __call__(self, body: dict[str, Any]) -> tuple[int, bytes, Any, str | None]:
+        self.calls += 1
+        status, payload, headers = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
+        return status, data, headers, None
+
+
+def posting(post: FakePost, **kw: Any) -> tuple[OpenAICompatModel, Sleeps]:
+    sleeps = kw.pop("sleep", None) or Sleeps()
+    model = OpenAICompatModel("http://127.0.0.1:1/v1", "glm", sleep=sleeps, **kw)
+    model._post = post
+    return model, sleeps
+
+
+def test_in_flight_402_is_retried_until_it_settles() -> None:
+    post = FakePost((402, IN_FLIGHT, {}), (402, IN_FLIGHT, {}), (200, OK_BODY, {}))
+    model, sleeps = posting(post)
+    assert model.complete("s", "u").text == "paid for"
+    assert post.calls == 3
+    assert len(sleeps.calls) == 2
+
+
+def test_in_flight_402_is_recognised_by_its_message_alone() -> None:
+    body = {"error": {"message": "Too many in-flight requests for your balance", "code": 402}}
+    post = FakePost((402, body, {}), (200, OK_BODY, {}))
+    model, sleeps = posting(post)
+    assert model.complete("s", "u").text == "paid for"
+    assert len(sleeps.calls) == 1
+
+
+def test_in_flight_402_backs_off_longer_than_a_429() -> None:
+    post = FakePost((402, IN_FLIGHT, {}))
+    model, sleeps = posting(post, max_retries=4)
+    with pytest.raises(LLMError):
+        model.complete("s", "u")
+    assert len(sleeps.calls) == 4
+    for attempt, delay in enumerate(sleeps.calls):
+        ceiling = min(60.0, 8.0 * 2**attempt)
+        assert ceiling / 2 <= delay <= ceiling
+        assert delay > 2.0**attempt
+
+
+def test_in_flight_402_honours_retry_after() -> None:
+    post = FakePost((402, IN_FLIGHT, {"Retry-After": "3"}), (200, OK_BODY, {}))
+    model, sleeps = posting(post)
+    model.complete("s", "u")
+    assert sleeps.calls == [3.0]
+
+
+def test_in_flight_402_that_never_settles_fails_only_that_call() -> None:
+    post = FakePost((402, IN_FLIGHT, {}), (402, IN_FLIGHT, {}), (200, OK_BODY, {}))
+    model, _ = posting(post, max_retries=1)
+    with pytest.raises(LLMError) as info:
+        model.complete("s", "u")
+    assert not isinstance(info.value, CreditsExhausted)
+    assert "402" in str(info.value)
+    assert model.complete("s", "u").text == "paid for"
+
+
+@pytest.mark.parametrize("body", [NO_CREDIT, b"payment required", b"", {"error": "no credit"}, [1, 2]])
+def test_other_402_is_out_of_credit_and_latches(body: Any) -> None:
+    post = FakePost((402, body, {}), (200, OK_BODY, {}))
+    model, sleeps = posting(post)
+    with pytest.raises(CreditsExhausted, match="402"):
+        model.complete("s", "u")
+    for _ in range(3):
+        with pytest.raises(CreditsExhausted):
+            model.complete("other", "call", json_mode=True)
+    assert post.calls == 1
+    assert sleeps.calls == []
+
+
+def test_a_call_waiting_on_an_in_flight_402_stops_once_credit_runs_out() -> None:
+    post = FakePost((402, IN_FLIGHT, {}), (402, NO_CREDIT, {}), (200, OK_BODY, {}))
+
+    def meanwhile(seconds: float) -> None:
+        with pytest.raises(CreditsExhausted):
+            model.complete("another", "unit")
+
+    model, _ = posting(post, sleep=meanwhile)
+    with pytest.raises(CreditsExhausted):
+        model.complete("s", "u")
+    assert post.calls == 2
