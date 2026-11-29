@@ -34,7 +34,8 @@ def render_markdown(result: ScanResult, *, title: str = "Araxy security review",
     trace as a numbered list when present, and the fix. Close with a short "Scan details"
     section from result.stats (units reviewed, model calls, tokens, seconds) plus any
     result.errors, and a plain note if result.budget_exhausted that the scan stopped early.
-    Zero findings must read as "No vulnerabilities found" and still show scan details.
+    Zero findings must read as "No vulnerabilities found" and still show scan details, unless
+    the scan had errors or ran out of budget: then it says the scan did not finish.
     Model-written text is untrusted: escape pipes in table cells, and make sure text containing
     backticks or fences cannot break out of a code block (pick a longer fence). No HTML.
     """
@@ -42,7 +43,7 @@ def render_markdown(result: ScanResult, *, title: str = "Araxy security review",
     if target:
         blocks.append(f"**Target:** {_label(target)}")
     findings = result.findings
-    blocks.append(_summary_line(findings))
+    blocks.append(_summary_line(findings, bool(result.errors or result.budget_exhausted)))
     if findings:
         blocks.append(_table(findings))
         pr_mode = any(f.introduced_by_change is not None for f in findings)
@@ -52,9 +53,11 @@ def render_markdown(result: ScanResult, *, title: str = "Araxy security review",
     return "\n\n".join(blocks) + "\n"
 
 
-def _summary_line(findings: list[Finding]) -> str:
-    """'N findings: x critical, y high.' plus the PR-mode count, or the all-clear."""
+def _summary_line(findings: list[Finding], incomplete: bool = False) -> str:
+    """'N findings: x critical, y high.' plus the PR-mode count, or the all-clear (unless the scan was incomplete)."""
     if not findings:
+        if incomplete:
+            return "The scan did not finish, so this is not an all-clear: no vulnerabilities were confirmed in the code it reviewed."
         return "No vulnerabilities found."
     counts: dict[str, int] = {}
     for f in findings:
