@@ -328,3 +328,35 @@ def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None
     seen.clear()
     ReviewSwarm(ScriptedModel(reply), files=files, added={"view.py": [(2, 2)]}, symbols=symbols).scan([u])
     assert "<context" not in seen[0]  # off by default
+
+
+def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers() -> None:
+    from araxy.review import StrongSpotterAgent
+
+    shop = "def total(items, discount):\n" + "".join(f"    x{n} = {n}\n" for n in range(200)) + "    return x1 * discount\n"
+    cart = "from shop import total\n\n\ndef checkout(items):\n    return total(items)\n"
+    files = {"shop.py": shop, "cart.py": cart}
+    added = {"shop.py": [(1, 1)], "cart.py": [(5, 5)]}
+    seen: list[str] = []
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(StrongSpotterAgent.SYSTEM):
+            seen.append(user)
+            return json.dumps({"defects": [{"line": 1, "kind": "api", "claim": "total now needs discount; checkout passes none.",
+                                            "reason": "cart.py line 5"}], "needs": []})
+        if system.startswith(CheckerAgent.SYSTEM):
+            seen.append(user)
+            return json.dumps({"evidence": [{"line": 1, "quote": "def total(items, discount):"}], "reasoning": "r",
+                               "status": "confirmed", "confidence": 0.9, "title": "Missing argument",
+                               "comment": "checkout calls total without discount.", "severity": "high", "fix": "Pass it."})
+        raise AssertionError("unknown agent")
+
+    units = [u for path, text in files.items() for u in chunk_file(SourceFile(path, "python", text))]
+    result = ReviewSwarm(ScriptedModel(reply), files=files, added=added, strong=True).scan(units)
+    spotted = [u for u in seen if 'file="shop.py" lines="1-' in u and "<suspect>" not in u]
+    assert spotted and 'lines="1-202"' in spotted[0]  # the whole file, not a 160-line unit
+    assert '<other-changes file="cart.py">' in spotted[0] and "+5|     return total(items)" in spotted[0]
+    assert 'symbol="call to total" file="cart.py"' in spotted[0]
+    checked = [u for u in seen if "<suspect>" in u and "shop.py" in u]
+    assert checked and 'lines="1-61"' in checked[0]  # the checker gets a window around the line
+    assert any(f.file == "shop.py" and f.line == 1 for f in result.findings)

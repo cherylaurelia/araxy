@@ -32,6 +32,12 @@ from .types import _BREAKS, SEVERITIES, Evidence, Finding, ScanResult, Snippet, 
 
 KINDS = ("logic", "crash", "api", "concurrency", "data", "security", "performance", "text")
 MAX_SUSPECTS = 5
+STRONG_CHARS = 60_000  # --strong: a changed file up to this size is shown whole
+STRONG_CALLEES = 8  # --strong: most callee definitions shown
+CALLER_CONTEXT = 6  # --strong: most call sites of the changed functions shown
+_OVERVIEW_LINES = 40  # --strong: most lines shown per other changed file
+_OVERVIEW_TOTAL = 240
+_CHECK_LINES = 60  # --strong: the checker sees this many lines either side of a suspicion
 MAX_NEEDS = 3
 MAX_EVIDENCE = 6
 _TEXT_CHARS = 500
@@ -181,6 +187,7 @@ class SpotterAgent(_ReviewAgent):
 
     name = "spotter"
     MAX_TOKENS: ClassVar[int] = 1200
+    MAX_DEFECTS: ClassVar[int] = MAX_SUSPECTS
 
     SYSTEM: ClassVar[str] = """\
 You are a senior code reviewer with ONE job: find the defects a pull request introduces in the code \
@@ -246,7 +253,7 @@ Reply with exactly this JSON shape:
 
     def run(
         self, unit: Unit, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = (), about: str = "",
-        focus: str = "",
+        focus: str = "", overview: str = "",
     ) -> tuple[list[Suspect], list[str]]:
         """Ask once. Keep suspects whose line is inside the unit, de-duplicated by (line, claim);
         at most MAX_SUSPECTS. Needs are plain identifiers, at most MAX_NEEDS. `focus`, when given,
@@ -261,6 +268,8 @@ Reply with exactly this JSON shape:
         extra = fence_context(context)
         if extra:
             parts.append(extra)
+        if overview:
+            parts.append(overview)
         reply = self.ask("\n\n".join(parts))
         suspects: list[Suspect] = []
         seen: set[tuple[int, str]] = set()
@@ -277,7 +286,7 @@ Reply with exactly this JSON shape:
                 Suspect(unit_id=unit.id, line=line, kind=kind if kind in KINDS else "logic", claim=claim,
                         reason=_text(item.get("reason")))
             )
-            if len(suspects) == MAX_SUSPECTS:
+            if len(suspects) == self.MAX_DEFECTS:
                 break
         needs: list[str] = []
         for raw in reply.get("needs") or []:
@@ -287,6 +296,62 @@ Reply with exactly this JSON shape:
             if len(needs) == MAX_NEEDS:
                 break
         return suspects, needs
+
+
+class StrongSpotterAgent(SpotterAgent):
+    """The spotter for a capable model (`--strong`): one whole changed file at a time, with the
+    rest of the pull request and the code around it, and room for every real defect it finds.
+
+    The cheap-model spotter is kept narrow on purpose; a strong model does better when it can
+    follow a change across files. Its suspicions still go to the checker, and every quoted line
+    is still checked against the files.
+    """
+
+    name = "spotter"
+    MAX_TOKENS: ClassVar[int] = 4000
+    MAX_DEFECTS: ClassVar[int] = 10
+
+    SYSTEM: ClassVar[str] = """\
+You are a principal engineer reviewing a pull request. Find the defects it introduces: things that \
+will go wrong when this code runs or is used. Another reviewer checks each one against the code, so \
+report every defect you can explain, and nothing you cannot.
+
+You get one changed file whole inside <code>. A + before a line number marks a line the pull request \
+added or edited. <removed> lists lines it deleted. <other-changes> shows what the pull request changed \
+in its other files. <context> holds definitions the changed lines call, and places elsewhere that call \
+the changed functions.
+
+Work through the change the way a careful reviewer does:
+1. Work out what the change is meant to do, from the pull request title and the diff.
+2. For each changed function, check every caller and callee shown: arguments, return values, types \
+(a date where a number is expected), names that changed or no longer exist, imports of things that are \
+not defined.
+3. Check each changed condition and loop for wrong or inverted logic, off-by-one, missing cases, wrong \
+variable or object (a method calling itself where a delegate was meant), wrong defaults.
+4. Check state and failure: null or missing values, errors that escape or are swallowed, check-then-act \
+races between concurrent requests, caches or flags set before the work succeeds or keyed so that \
+different things collide, resources never released, loops that may not end.
+5. Check data and security: wrong queries or migrations, lost or duplicated data, case- or \
+format-sensitive comparisons, missing permission checks, unchecked input reaching a dangerous operation.
+6. Check text: typos in identifiers, keys and messages; messages, comments or docs that say something \
+other than what the code does; translations in the wrong language.
+7. Check performance where it matters: a query or remote call inside a loop, unbounded work.
+
+Report defects the change introduces or exposes, including on unchanged lines that the change breaks. \
+Do not report style, naming taste, formatting, missing comments, or vague advice.
+
+For each defect give:
+- line: the line number in <code> where it shows, a + line when possible.
+- kind: one of logic, crash, api, concurrency, data, security, performance, text.
+- claim: one sentence saying what goes wrong and when, naming the variable, function or key.
+- reason: one or two sentences pointing at the code that shows it, including code in <context> or \
+<other-changes> when that is where the proof is.
+
+At most 10, most serious first. An empty list is the right answer for a change with no defect.
+If you need the body of a function or class that is not shown, put its name in "needs" (at most 3).
+
+Reply with exactly this JSON shape:
+{"defects": [{"line": 0, "kind": "logic", "claim": "...", "reason": "..."}], "needs": ["..."]}"""
 
 
 class CheckerAgent(_ReviewAgent):
@@ -464,6 +529,7 @@ class ReviewSwarm:
         max_findings: int | None = None,
         spotters: int = 1,
         spotter_context: bool = False,
+        strong: bool = False,
         on_event: EventHandler | None = None,
     ):
         if concurrency < 1:
@@ -474,7 +540,8 @@ class ReviewSwarm:
             raise ValueError(f"spotters must be between 1 and {1 + len(LENSES)}")
         self.max_findings = max_findings
         self.focuses = ("",) + LENSES[: spotters - 1]
-        self.spotter_context = spotter_context
+        self.spotter_context = spotter_context or strong
+        self.strong = strong
         self.files = dict(files)
         self.added = {path: list(ranges) for path, ranges in added.items()}
         self.removed = {path: list(rows) for path, rows in (removed or {}).items()}
@@ -486,10 +553,12 @@ class ReviewSwarm:
         self._on_event = on_event
         self._event_lock = threading.Lock()
         gate = threading.BoundedSemaphore(concurrency)
-        self.spotter = SpotterAgent(_Limited(model, gate), self.budget)
+        self.spotter = (StrongSpotterAgent if strong else SpotterAgent)(_Limited(model, gate), self.budget)
         self.checker = CheckerAgent(_Limited(judge if judge is not None else model, gate), self.budget)
 
     def scan(self, units: Sequence[Unit]) -> ScanResult:
+        if self.strong:
+            units = self._whole_files(units)
         started = time.monotonic()
         before = self.budget.summary()
         stop = threading.Event()
@@ -566,6 +635,81 @@ class ReviewSwarm:
                     context.append(snippet)
         return context
 
+    def _whole_files(self, units: Sequence[Unit]) -> list[Unit]:
+        """For --strong: one unit per changed file, the whole file, when it fits STRONG_CHARS;
+        a bigger file keeps its usual units."""
+        out: list[Unit] = []
+        done: set[str] = set()
+        for unit in units:
+            if unit.file in done:
+                continue
+            text = self.files.get(unit.file, "")
+            lines = split_lines(text)
+            if text and len(text) <= STRONG_CHARS and lines:
+                done.add(unit.file)
+                out.append(Unit(file=unit.file, language=unit.language, start_line=1, end_line=len(lines), text=text))
+            else:
+                out.append(unit)
+        return out
+
+    def _overview(self, unit: Unit) -> str:
+        """For --strong: what the change did in its other files, so cross-file breaks are visible."""
+        parts: list[str] = []
+        used = 0
+        for path in sorted(self.added):
+            if path == unit.file or path not in self.files:
+                continue
+            lines = split_lines(self.files[path])
+            rows = [f"+{n}| {lines[n - 1].translate(_BREAKS)[:_LINE_CHARS]}"
+                    for lo, hi in self.added[path] for n in range(lo, hi + 1) if 1 <= n <= len(lines)][:_OVERVIEW_LINES]
+            rows += [f"-before {n}| {defang(text.translate(_BREAKS)[:_LINE_CHARS])}" for n, text in self.removed.get(path, ())][:_OVERVIEW_LINES // 2]
+            if not rows:
+                continue
+            if used + len(rows) > _OVERVIEW_TOTAL:
+                break
+            used += len(rows)
+            parts.append(f'<other-changes file="{_attr(path)}">\n' + "\n".join(rows) + "\n</other-changes>")
+        return "\n".join(parts)
+
+    def _caller_context(self, unit: Unit, added: Ranges) -> list[Snippet]:
+        """For --strong: places elsewhere that call the functions this change edited, a few lines
+        around each call. Plain text search; no model."""
+        from .chunker import enclosing_definition
+
+        names: list[str] = []
+        for offset in range(unit.end_line - unit.start_line + 1):
+            line = unit.start_line + offset
+            if _changed(line, added):
+                block = enclosing_definition(unit, line)
+                name = re.findall(r"[A-Za-z_$][\w$]*", block[2])[-1] if block and block[2] else ""
+                if len(name) > 2 and name not in names:
+                    names.append(name)
+        context: list[Snippet] = []
+        if not names:
+            return context
+        pattern = re.compile(r"(?<![\w$])(" + "|".join(map(re.escape, names[:20])) + r")\s*\(")
+        for path in sorted(self.files):
+            lines = split_lines(self.files[path])
+            for index, text in enumerate(lines):
+                if len(context) >= CALLER_CONTEXT:
+                    return context
+                found = pattern.search(text) if len(text) <= 2000 else None
+                if not found or (path == unit.file and unit.start_line <= index + 1 <= unit.end_line):
+                    continue
+                lo, hi = max(0, index - 4), min(len(lines), index + 5)
+                context.append(Snippet(file=path, start_line=lo + 1, end_line=hi, text="\n".join(lines[lo:hi]),
+                                       symbol=f"call to {found.group(1)}"))
+        return context
+
+    def _window(self, unit: Unit, line: int) -> Unit:
+        """For --strong: the part of a whole-file unit the checker is shown, around one line."""
+        if unit.end_line - unit.start_line < 2 * _CHECK_LINES:
+            return unit
+        lo = max(unit.start_line, line - _CHECK_LINES)
+        hi = min(unit.end_line, line + _CHECK_LINES)
+        lines = split_lines(unit.text)[lo - unit.start_line : hi - unit.start_line + 1]
+        return Unit(file=unit.file, language=unit.language, start_line=lo, end_line=hi, text="\n".join(lines))
+
     def _called_context(self, unit: Unit, added: Ranges) -> list[Snippet]:
         """Definitions, outside this unit, of functions the changed lines call: the spotter can then
         see a callee's parameters and behaviour. Plain lookups in the symbol index; no model."""
@@ -577,7 +721,7 @@ class ReviewSwarm:
                 inside = snippet.file == unit.file and snippet.start_line >= unit.start_line and snippet.end_line <= unit.end_line
                 if not inside and all((c.file, c.start_line) != (snippet.file, snippet.start_line) for c in context):
                     context.append(snippet)
-            if len(context) == AUTO_CONTEXT:
+            if len(context) >= (STRONG_CALLEES if self.strong else AUTO_CONTEXT):
                 break
         return context
 
@@ -593,9 +737,14 @@ class ReviewSwarm:
             needs: list[str] = []
             seen: set[tuple[int, str]] = set()
             called = self._called_context(unit, added) if self.spotter_context else []
+            overview = ""
+            if self.strong:
+                called += self._caller_context(unit, added)
+                overview = self._overview(unit)
             for number, focus in enumerate(self.focuses):
                 try:
-                    found, wanted = self.spotter.run(unit, added, removed, called, about=self.about, focus=focus)
+                    found, wanted = self.spotter.run(unit, added, removed, called, about=self.about, focus=focus,
+                                                     overview=overview)
                 except LLMError as exc:
                     if number == 0:
                         raise
@@ -613,7 +762,8 @@ class ReviewSwarm:
             context += [c for c in called if all((c.file, c.start_line) != (x.file, x.start_line) for x in context)]
             self._emit("suspects", {"unit_id": unit.id, "suspects": suspects, "context": [s.symbol for s in context]})
             outcome.counts["suspects"] += len(suspects)
-            for part in checks.map(lambda s: self._check(unit, s, added, removed, context), suspects):
+            shown = (lambda s: self._window(unit, s.line)) if self.strong else (lambda s: unit)
+            for part in checks.map(lambda s: self._check(shown(s), s, added, removed, context), suspects):
                 outcome.findings.extend(part.findings)
                 outcome.errors.extend(part.errors)
                 for name, value in part.counts.items():

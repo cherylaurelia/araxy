@@ -129,6 +129,11 @@ def _build_parser() -> _Parser:
         help="pr with --review bugs or all: spotter passes per unit, the first broad and the rest each on one family of defects (1 to 4, default 1)",
     )
     common.add_argument(
+        "--strong", action="store_true",
+        help="pr with --review bugs or all: settings for a capable model: whole changed files, the rest of the "
+        "pull request, callers and callees as context, up to 10 suspicions per file",
+    )
+    common.add_argument(
         "--spotter-context", action="store_true",
         help="pr with --review bugs or all: show the spotter the definitions of functions the changed lines call",
     )
@@ -416,6 +421,7 @@ def _review(
             max_findings=getattr(args, "max_comments", None),
             spotters=min(getattr(args, "spotters", 1), 4),
             spotter_context=getattr(args, "spotter_context", False),
+            strong=getattr(args, "strong", False),
             on_event=_Events(_Progress(console, len(plan.units)), trace),
         )
         result = _merge_results(result, reviewers.scan(plan.units), both=mode == "all")
