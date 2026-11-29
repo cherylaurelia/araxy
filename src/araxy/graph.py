@@ -984,10 +984,12 @@ class GraphSwarm:
         lock = threading.Lock()
 
         named: set[str] = set()  # every function some fact reply named, called or not
+        looked: set[str] = set()  # the units a model's reply came back for, in whole or in halves
 
-        def read(unit: Unit, depth: int = 0) -> list[Flow]:
+        def read(unit: Unit, depth: int = 0, root: str = "") -> list[Flow]:
             """The unit's flows; a unit whose facts cannot be read is cut in two and each half read."""
             nonlocal exhausted
+            root = root or unit.id
             local: set[str] = set()
             try:
                 found = [self._verify(flow) for flow in self.facts.run(unit, names=local)]
@@ -999,13 +1001,14 @@ class GraphSwarm:
                 halves = _halves(unit) if depth < 2 else []
                 with lock:
                     named.update(local)
+                    looked.add(root)
                     if halves:
                         by_id.update({half.id: half for half in halves})
                     else:
                         errors.append(f"{unit.id}: {exc}")
                         counts["flows_dropped"] += exc.dropped
                 if halves:
-                    return [flow for half in halves for flow in read(half, depth + 1)]
+                    return [flow for half in halves for flow in read(half, depth + 1, root)]
                 self._emit("error", {"unit_id": unit.id, "message": f"{unit.id}: {exc}"})
                 return [self._verify(flow) for flow in exc.flows]
             except LLMError as exc:
@@ -1017,13 +1020,14 @@ class GraphSwarm:
                     return []
                 with lock:
                     by_id.update({half.id: half for half in halves})
-                return [flow for half in halves for flow in read(half, depth + 1)]
+                return [flow for half in halves for flow in read(half, depth + 1, root)]
             except Exception as exc:  # noqa: BLE001 - one unit's surprise must not discard the scan
                 with lock:
                     errors.append(f"{unit.id}: unexpected {type(exc).__name__}: {str(exc)[:300]}")
                 return []
             with lock:
                 named.update(local)
+                looked.add(root)
             return found
 
         def gather(unit: Unit) -> list[Flow]:
@@ -1171,7 +1175,8 @@ class GraphSwarm:
             self._emit("finding", {"unit_id": chain.sink.unit_id, "finding": finding, "title": finding.title})
 
         after = self.budget.summary()
-        stats: dict[str, Any] = {"units": len(units), "units_total": len(units), **counts, "errors": len(errors)}
+        # "units" counts units a model actually looked at, not ones the budget turned away.
+        stats: dict[str, Any] = {"units": len(looked), "units_total": len(units), **counts, "errors": len(errors)}
         for name in ("llm_calls", "prompt_tokens", "completion_tokens"):
             stats[name] = after[name] - before[name]
         stats["seconds"] = round(time.monotonic() - started, 3)
