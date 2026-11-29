@@ -239,17 +239,17 @@ entry point uses it.
 
 | Area | Files | Lines |
 | --- | --- | --- |
-| Claim graph engine | `graph.py` | 1,213 |
-| Line engine | `swarm.py`, `agents/` | 1,310 |
-| Bug review | `review.py` | 573 |
-| Command line | `cli.py` | 717 |
-| Reading code: files, units, symbols, diffs, git | `repo.py`, `chunker.py`, `symbols.py`, `diff.py`, `gitrun.py`, `scope.py` | 1,600 |
-| Models and JSON: client, budget, parsing | `llm.py`, `llm_openai.py`, `budget.py`, `jsonio.py` | 951 |
-| Checking and output | `evidence.py`, `dedupe.py`, `report_md.py`, `sarif.py`, `bench.py`, `types.py` | 1,132 |
+| Claim graph engine | `graph.py` | 1,338 |
+| Line engine | `swarm.py`, `agents/` | 1,330 |
+| Bug review | `review.py` | 597 |
+| Command line | `cli.py` | 767 |
+| Reading code: files, units, symbols, diffs, git | `repo.py`, `chunker.py`, `symbols.py`, `diff.py`, `gitrun.py`, `scope.py` | 1,729 |
+| Models and JSON: client, budget, parsing | `llm.py`, `llm_openai.py`, `budget.py`, `jsonio.py` | 970 |
+| Checking and output | `evidence.py`, `dedupe.py`, `report_md.py`, `sarif.py`, `bench.py`, `types.py` | 1,149 |
 
-The seven areas add up to 7,496 lines, and the package is 7,499 with its three-line `__init__.py`.
+The seven areas add up to 7,880 lines, and the package is 7,883 with its three-line `__init__.py`.
 Araxy is Python 3.11 or later and uses the standard library only at run time. The test suite has
-1,138 tests. No test calls a model or the network. Regenerate the counts with these commands.
+1,177 tests. No test calls a model or the network. Regenerate the counts with these commands.
 
 ```sh
 wc -l src/araxy/*.py src/araxy/agents/*.py

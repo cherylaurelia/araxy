@@ -518,3 +518,13 @@ def test_a_deletion_between_blank_lines_still_selects_its_neighbours() -> None:
     assert units and after_delete
     assert units_touching(after_delete, {"lib.rs": [(1, 1)]})  # the blank line 1 next to the gap
     assert units_touching(after_delete, {"other.rs": [(1, 1)]}) == []
+
+
+def test_a_change_inside_a_later_hop_marks_a_graph_finding_introduced() -> None:
+    # F13: deleting a check in the middle of a helper the chain passes through arms the flaw.
+    f = make_finding(file="b.py", line=30, end_line=30, evidence=[], flow_file="a.py", flow_line=1, flow_end_line=2,
+                hop_spans=[("a.py", 1, 2), ("b.py", 10, 30)])
+    mark_introduced([f], {"b.py": [(15, 15)]})
+    assert f.introduced_by_change is True
+    again = Finding.from_dict(json.loads(json.dumps(f.to_dict())))
+    assert again.hop_spans == [("a.py", 1, 2), ("b.py", 10, 30)]

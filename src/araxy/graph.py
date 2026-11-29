@@ -1278,6 +1278,7 @@ class GraphSwarm:
             flow_file=source.file,
             flow_line=min(source.start.line, source.end.line),
             flow_end_line=max(source.start.line, source.end.line),
+            hop_spans=[(f.file, min(f.start.line, f.end.line), max(f.start.line, f.end.line)) for f in chain.flows],
         )
 
 

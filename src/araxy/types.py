@@ -183,6 +183,9 @@ class Finding:
     # Set by the bug-review line (araxy.review): the kind of defect ("logic", "crash", "api", ...).
     # Empty for findings of the security line, which carry a CWE instead.
     category: str = ""
+    # Set by the claim-graph engine: (file, first line, last line) of every hop of the chain, so a
+    # change in the middle of any hop (a removed check in a helper) counts as touching the flaw.
+    hop_spans: list[tuple[str, int, int]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -192,6 +195,7 @@ class Finding:
         data = dict(data)
         data["evidence"] = [Evidence(**e) for e in data.get("evidence", [])]
         data["trace"] = list(data.get("trace", []))
+        data["hop_spans"] = [tuple(span) for span in data.get("hop_spans", [])]
         return cls(**data)
 
 

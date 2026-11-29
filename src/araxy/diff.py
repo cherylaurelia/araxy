@@ -263,4 +263,6 @@ def mark_introduced(findings: Sequence[Finding], changed: ChangedLines) -> None:
         if not hit and finding.flow_file and finding.flow_line > 0:
             end = max(finding.flow_line, finding.flow_end_line)
             hit = _touches(finding.flow_line, end, changed.get(finding.flow_file, ()))
+        if not hit:
+            hit = any(_touches(start, end, changed.get(path, ())) for path, start, end in finding.hop_spans)
         finding.introduced_by_change = hit
