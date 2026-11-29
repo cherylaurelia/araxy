@@ -27,7 +27,13 @@ _JS = [
     re.compile(rf"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|enum)\s+{_N}\b"),
     re.compile(rf"^\s*(?:export\s+)?type\s+{_N}\s*(?:<[^=]*>)?\s*="),
     re.compile(rf"^\s*(?:export\s+)?(?:const|let|var)\s+{_N}\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"),
-    re.compile(rf"^\s*(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*{_N}\s*\([^;]*\)\s*(?::[^{{;]+)?\{{\s*$"),
+    # A method `name(params) {`: the parentheses balance before the `{`. A call that ends in a
+    # callback, `connect(opts, function(err) {`, does not. One level of nesting is allowed in the
+    # parameters. No run of text can hold a paren, so the closing one is unique and matching is linear.
+    re.compile(
+        rf"^\s*(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*{_N}\s*"
+        rf"\([^;()]*(?:\([^;()]*\)[^;()]*)*\)\s*(?::[^{{;]+)?\{{\s*$"
+    ),
 ]
 _GO = [
     re.compile(rf"^func\s+(?:\([^)]*\)\s*)?{_N}\s*[(\[]"),
@@ -62,6 +68,10 @@ _JVM = [
     re.compile(rf"^\s*(?:(?:public|private|protected|internal|override|open|inline|suspend|private)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?{_N}\s*\("),
     re.compile(rf"^\s*(?:(?:public|private|protected|override|final|implicit|lazy)\s+)*def\s+{_N}\b"),
     re.compile(rf"^\s*(?:(?:public|private|protected|internal|static|override|final|open|mutating)\s+)*func\s+{_N}\s*[(<]"),
+]
+# Java and C# declare a method as `Type name(`. Kotlin, Scala and Swift have a keyword for it,
+# and for them `return compute(2)` would read as a type and a name.
+_TYPED_METHOD = [
     # One modifier, then the type (which may hold more modifiers and spaces) ending in a
     # non-space, then the name. No two whitespace quantifiers can share a run of spaces, so a
     # line of spaces fails in linear time, not cubic.
@@ -87,9 +97,9 @@ _PATTERNS: dict[str, list[re.Pattern[str]]] = {
     "rust": _RUST,
     "c": _C_LIKE,
     "cpp": _C_LIKE,
-    "java": _JVM,
+    "java": _JVM + _TYPED_METHOD,
     "kotlin": _JVM,
-    "csharp": _JVM,
+    "csharp": _JVM + _TYPED_METHOD,
     "scala": _JVM,
     "swift": _JVM,
     "php": _PHP,
