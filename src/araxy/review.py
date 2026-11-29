@@ -18,7 +18,7 @@ import re
 import threading
 import time
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from itertools import accumulate
@@ -137,29 +137,6 @@ def _unit_interval(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         return 0.0
     return 1.0 if value >= 1 else 0.0 if value <= 0 else float(value)
-
-
-_NEAR_LINES = 5
-
-
-def _rank(finding: Finding) -> tuple[int, float, str, int]:
-    return (SEVERITIES.index(finding.severity) if finding.severity in SEVERITIES else 99, -finding.confidence,
-            finding.file, finding.line)
-
-
-def _one_per_place(findings: Iterable[Finding]) -> list[Finding]:
-    """The strongest finding of each place: findings in one file whose lines sit within _NEAR_LINES of
-    the previous one form one place, since one defect is often reported from neighbouring lines."""
-    kept: list[Finding] = []
-    last: Finding | None = None
-    for finding in sorted(findings, key=lambda f: (f.file, f.line)):
-        if last is not None and finding.file == last.file and finding.line - last.line <= _NEAR_LINES:
-            if _rank(finding) < _rank(kept[-1]):
-                kept[-1] = finding
-        else:
-            kept.append(finding)
-        last = finding
-    return kept
 
 
 def _changed(line: int, ranges: Ranges) -> bool:
@@ -640,7 +617,12 @@ class ReviewSwarm:
         for name in ("llm_calls", "prompt_tokens", "completion_tokens"):
             stats[name] = after[name] - before[name]
         stats["seconds"] = round(time.monotonic() - started, 3)
-        kept = sorted(_one_per_place(f for o in outcomes for f in o.findings), key=_rank)
+        best: dict[tuple[str, int], Finding] = {}
+        for finding in (f for o in outcomes for f in o.findings):
+            key = (finding.file, finding.line)
+            if key not in best or finding.confidence > best[key].confidence:
+                best[key] = finding
+        kept = sorted(best.values(), key=lambda f: (SEVERITIES.index(f.severity) if f.severity in SEVERITIES else 99, -f.confidence, f.file, f.line))
         if self.max_findings is not None and len(kept) > self.max_findings:
             probe = [replace(f) for f in kept]
             mark_introduced(probe, self._changed())

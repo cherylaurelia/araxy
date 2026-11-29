@@ -316,8 +316,7 @@ def test_L8_score_counts_distinct_look_alikes_flagged(tmp_path: Path) -> None:
 
 
 
-def test_L9_report_says_when_max_comments_dropped_confirmed_defects(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("araxy.review._NEAR_LINES", 0)
+def test_L9_report_says_when_max_comments_dropped_confirmed_defects(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """README `--max-comments`: "report at most N defects"; two confirmed defects with N=1 must not look like one defect."""
     root = tmp_path / "repo"
     root.mkdir()

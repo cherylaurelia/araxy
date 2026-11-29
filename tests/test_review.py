@@ -234,8 +234,7 @@ def test_an_untruncated_bad_reply_keeps_the_same_room() -> None:
     assert model.rooms == [500, 500]
 
 
-def test_only_the_strongest_findings_are_kept_when_a_limit_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("araxy.review._NEAR_LINES", 0)
+def test_only_the_strongest_findings_are_kept_when_a_limit_is_set() -> None:
     def reply(system: str, user: str) -> str:
         if system.startswith(SpotterAgent.SYSTEM):
             return json.dumps({"defects": [{"line": n, "kind": "logic", "claim": f"problem {n}", "reason": "r"} for n in (2, 3, 4)], "needs": []})
@@ -411,22 +410,3 @@ def test_without_strong_the_file_field_is_ignored() -> None:
                                          strong=False)
     assert len(checked) == 1 and '<code file="shop.py"' in checked[0]
     assert [(f.file, f.line) for f in result.findings] == [("shop.py", 2)]
-
-
-def _place_finding(file: str, line: int, severity: str = "medium", confidence: float = 0.8) -> Any:
-    from araxy.types import Finding
-    return Finding(id="x", title="t", cwe="", severity=severity, confidence=confidence, file=file, line=line,
-                   end_line=line, description="d", impact="", reproduction="", fix="")
-
-
-def test_findings_on_neighbouring_lines_of_one_file_count_once_and_the_strongest_stays() -> None:
-    from araxy.review import _one_per_place
-    kept = _one_per_place([_place_finding("a.py", 95, "medium", 0.9), _place_finding("a.py", 96, "high", 0.7),
-                           _place_finding("a.py", 102), _place_finding("b.py", 96)])
-    assert [(f.file, f.line, f.severity) for f in kept] == [("a.py", 96, "high"), ("a.py", 102, "medium"), ("b.py", 96, "medium")]
-
-
-def test_a_run_of_close_findings_chains_into_one_place() -> None:
-    from araxy.review import _one_per_place
-    kept = _one_per_place([_place_finding("a.py", n) for n in (10, 14, 18, 30)])
-    assert [f.line for f in kept] == [10, 30]
