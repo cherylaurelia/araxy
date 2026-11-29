@@ -203,3 +203,34 @@ def test_hostile_long_lines_are_fast() -> None:
     for language in ("c", "cpp", "java", "javascript", "go", "rust", "php", "python", "ruby", "shell", "kotlin"):
         SymbolIndex([SourceFile("h", language, hostile)])
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [
+        ("java", "public" + " " * 394),  # F6: modifier, then a run of spaces
+        ("csharp", "public static" + " " * 380 + "x;"),
+        ("kotlin", "a b() throws" + " " * 385 + "x;"),  # F6: the throws clause
+        ("c", "typedef" + " " * 131 + "a$" * 131),  # F8: a word boundary at every character
+    ],
+)
+def test_crafted_400_character_lines_index_in_linear_time(language: str, line: str) -> None:
+    text = "\n".join([line] * 200)
+    start = time.monotonic()
+    SymbolIndex([SourceFile("h", language, text)])
+    assert time.monotonic() - start < 2
+
+
+def test_jvm_and_typedef_definitions_still_match() -> None:
+    java = (
+        "public class A {\n"
+        "    @Override public static Map<String, Integer> build(int a,\n"
+        "    public List<String> names(int a) throws IOException, Foo {\n"
+        "    void run() throws Exception {\n"
+        "}\n"
+    )
+    index = SymbolIndex([SourceFile("A.java", "java", java)])
+    assert [index.lookup(n)[0].start_line for n in ("A", "build", "names", "run")] == [1, 2, 3, 4]
+    c = "typedef unsigned long size_type;\n  typedef  struct node   node_t  ;\ntypedef int (*fp)(int);\n"
+    index = SymbolIndex([SourceFile("a.h", "c", c)])
+    assert len(index) == 2 and index.lookup("node_t")[0].start_line == 2

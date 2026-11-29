@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+import time
 
 import pytest
 
@@ -9,23 +10,35 @@ from araxy.chunker import chunk_file
 from araxy.types import SourceFile, Unit, split_lines
 
 
-def check_invariants(source: SourceFile, units: list[Unit], max_lines: int) -> None:
-    """Units in order, every non-blank line covered, none over max_lines, text == exact lines."""
+def check_invariants(source: SourceFile, units: list[Unit], max_lines: int, max_chars: int = 24_000) -> None:
+    """Units in order, every non-blank line covered, none over max_lines or max_chars, text ==
+    exact lines (or, for a line longer than max_chars, windows that cover all of it)."""
     lines = split_lines(source.text)
     covered: set[int] = set()
     previous: Unit | None = None
+    windows: dict[int, list[str]] = {}
     for unit in units:
         assert unit.file == source.path
         assert unit.language == source.language
         assert 1 <= unit.start_line <= unit.end_line <= len(lines)
         assert unit.end_line - unit.start_line + 1 <= max_lines
-        assert unit.text == "\n".join(lines[unit.start_line - 1 : unit.end_line])
-        assert lines[unit.start_line - 1].strip() and lines[unit.end_line - 1].strip()
+        assert len(unit.text) <= max_chars
+        line = lines[unit.start_line - 1]
+        if len(line) > max_chars:
+            assert unit.start_line == unit.end_line and unit.text in line
+            windows.setdefault(unit.start_line, []).append(unit.text)
+        else:
+            assert unit.text == "\n".join(lines[unit.start_line - 1 : unit.end_line])
+            assert lines[unit.start_line - 1].strip() and lines[unit.end_line - 1].strip()
         if previous is not None:
             assert unit.start_line >= previous.start_line
-            assert unit.end_line > previous.end_line
+            assert unit.end_line > previous.end_line or unit.start_line == previous.end_line in windows
         covered.update(range(unit.start_line, unit.end_line + 1))
         previous = unit
+    for number, parts in windows.items():
+        line = lines[number - 1]
+        assert line.startswith(parts[0]) and line.endswith(parts[-1])
+        assert sum(map(len, parts)) >= len(line)
     for number, line in enumerate(lines, 1):
         if line.strip():
             assert number in covered, f"line {number} not covered: {line!r}"
@@ -34,7 +47,7 @@ def check_invariants(source: SourceFile, units: list[Unit], max_lines: int) -> N
 def chunk(text: str, language: str, path: str = "src/sample", **kwargs: int) -> list[Unit]:
     source = SourceFile(path, language, text)
     units = chunk_file(source, **kwargs)
-    check_invariants(source, units, kwargs.get("max_lines", 160))
+    check_invariants(source, units, kwargs.get("max_lines", 160), kwargs.get("max_chars", 24_000))
     return units
 
 
@@ -827,3 +840,34 @@ def test_fuzz_invariants(language: str):
         text = "\n".join(lines)
         for max_lines, overlap in ((1, 0), (4, 1), (30, 12)):
             chunk(text, language, max_lines=max_lines, overlap=overlap)
+
+
+def test_a_line_of_unclosed_regex_classes_lexes_in_linear_time():
+    # Each '/' could start a regex literal whose '[' never closes. Scanning to the end of the
+    # line from every one was quadratic: about 25 seconds for this line, 40 minutes for 400 KB.
+    source = SourceFile("app.js", "javascript", "/[" * 20_000 + "\nfunction f() {\n  return /[/]/;\n}\n")
+    started = time.monotonic()
+    units = chunk_file(source)
+    assert time.monotonic() - started < 2.0
+    assert units[-1].end_line == 4
+
+
+def test_a_huge_line_is_windowed_and_every_unit_fits_the_character_cap():
+    rng = random.Random(7)
+    long_line = "// " + "".join(rng.choice("abcdefgh ") for _ in range(300_000))
+    text = "function f() {\n  return 1;\n}\n" + long_line + "\nfunction g() {\n  eval(x);\n}\n"
+    units = chunk(text, "javascript")
+    windows = [u for u in units if u.start_line == u.end_line == 4]
+    assert len(windows) > 1 and all(len(u.text) <= 24_000 for u in units)
+    offsets = [long_line.index(u.text) for u in windows]
+    assert offsets[0] == 0 and offsets[-1] + len(windows[-1].text) == len(long_line)
+    assert all(b <= a + len(u.text) for a, b, u in zip(offsets, offsets[1:], windows))  # no gap
+    assert (units[-1].start_line, units[-1].end_line, units[-1].text) == (5, 7, "function g() {\n  eval(x);\n}")
+
+
+def test_a_unit_over_the_character_cap_is_cut_between_lines():
+    body = "".join(f"  x{i} = '{'y' * 500}';\n" for i in range(100))
+    units = chunk("function f() {\n" + body + "}\n", "javascript", max_chars=10_000)
+    assert len(units) >= 6 and all(len(u.text) <= 10_000 for u in units)
+    with pytest.raises(ValueError):
+        chunk_file(SourceFile("a.js", "javascript", "x\n"), max_chars=0)

@@ -47,7 +47,9 @@ _C_FUNC = re.compile(
 _C_LIKE = [
     re.compile(rf"^\s*#\s*define\s+{_N}\("),
     re.compile(rf"^\s*(?:typedef\s+)?(?:struct|union|enum(?:\s+class)?|class)\s+{_N}\s*(?:[:{{]|$|final\b)"),
-    re.compile(rf"^\s*typedef\s+[^;]*\b{_N}\s*;"),
+    # The name is the whole identifier before the first ';'. Only an identifier's first character
+    # may start the name and it is taken atomically, so a long line fails in linear time.
+    re.compile(rf"^\s*typedef\s++[^;]*?(?<![A-Za-z0-9_$])(?>{_N})\s*+;"),
     re.compile(rf"^\s*using\s+{_N}\s*="),
     _C_FUNC,
 ]
@@ -60,12 +62,15 @@ _JVM = [
     re.compile(rf"^\s*(?:(?:public|private|protected|internal|override|open|inline|suspend|private)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?{_N}\s*\("),
     re.compile(rf"^\s*(?:(?:public|private|protected|override|final|implicit|lazy)\s+)*def\s+{_N}\b"),
     re.compile(rf"^\s*(?:(?:public|private|protected|internal|static|override|final|open|mutating)\s+)*func\s+{_N}\s*[(<]"),
+    # One modifier, then the type (which may hold more modifiers and spaces) ending in a
+    # non-space, then the name. No two whitespace quantifiers can share a run of spaces, so a
+    # line of spaces fails in linear time, not cubic.
     re.compile(
-        rf"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|protected|internal|static|final|abstract|"
-        rf"virtual|override|async|unsafe|extern|synchronized|native|sealed|new)\s+)+"
-        rf"[\w<>\[\],.?\s]+?\s+{_N}\s*\([^;]*$"
+        rf"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public|private|protected|internal|static|final|abstract|"
+        rf"virtual|override|async|unsafe|extern|synchronized|native|sealed|new)\s++"
+        rf"[\w<>\[\],.?\s]*?[\w<>\[\],.?]\s++{_N}\s*+\([^;]*$"
     ),
-    re.compile(rf"^\s*[\w<>\[\],.?]+\s+{_N}\s*\([^;=]*\)\s*(?:throws\s+[\w.,\s]+)?\{{?\s*$"),
+    re.compile(rf"^\s*[\w<>\[\],.?]+\s+{_N}\s*\([^;=]*\)\s*+(?:throws\s[\w.,\s]++)?\{{?\s*$"),
 ]
 _PHP = [
     re.compile(rf"^\s*(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+&?{_N}\s*\("),
