@@ -297,14 +297,28 @@ def _is_type(value: Any, name: str) -> bool:
 
 
 def _same_json(a: Any, b: Any) -> bool:
-    """Equality that does not confuse true with 1 or false with 0."""
-    if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_same_json(x, y) for x, y in zip(a, b))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same_json(a[k], b[k]) for k in a)
-    return a == b
+    """Equality that does not confuse true with 1 or false with 0.
+
+    Walks the two values with a stack, not recursion: the decoder reads nesting deeper than the
+    interpreter's recursion limit allows a recursive comparison to follow.
+    """
+    pending = [(a, b)]
+    while pending:
+        a, b = pending.pop()
+        if isinstance(a, bool) or isinstance(b, bool):
+            if type(a) is not type(b) or a != b:
+                return False
+        elif isinstance(a, list) and isinstance(b, list):
+            if len(a) != len(b):
+                return False
+            pending.extend(zip(a, b))
+        elif isinstance(a, dict) and isinstance(b, dict):
+            if a.keys() != b.keys():
+                return False
+            pending.extend((a[k], b[k]) for k in a)
+        elif a != b:
+            return False
+    return True
 
 
 def _child(path: str, key: str) -> str:
