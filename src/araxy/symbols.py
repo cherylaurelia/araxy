@@ -104,6 +104,36 @@ class _Definition:
     line: int  # 0-based index of the definition line
 
 
+# The text before a C/C++ function's `(`: types and qualifiers, then the name.
+_C_HEAD = re.compile(r"[\w\s*&:<>,~]*(?<!\w)(?P<name>[A-Za-z_]\w*)\s*\Z")
+_C_BODY = re.compile(r"\s*(?:(?:const|noexcept|override|final)\s*)*\{")
+_C_WRAP_LINES = 8  # how far a signature may wrap
+
+
+def _c_signature(lines: list[str], i: int) -> str:
+    """The name of a column-0 C/C++ function whose name sits alone on a line (return type on the
+    line above) or whose parameter list wraps, else "". It must be followed by a `{` body."""
+    line = lines[i]
+    open_at = line.find("(")
+    if open_at < 1 or not (line[0].isalpha() or line[0] == "_") or ";" in line:
+        return ""
+    head = _C_HEAD.fullmatch(line, 0, open_at)
+    if head is None or head.group("name") in _NOT_NAMES:
+        return ""
+    text = " ".join(lines[i : i + _C_WRAP_LINES])
+    depth = 0
+    for k in range(open_at, len(text)):
+        if text[k] == "(":
+            depth += 1
+        elif text[k] == ")":
+            depth -= 1
+            if depth == 0:
+                return head.group("name") if _C_BODY.match(text, k + 1) else ""
+        elif text[k] == ";":
+            return ""
+    return ""
+
+
 def _python_end(lines: list[str], start: int) -> int:
     """The last line of the indented block that starts at `start` (0-based)."""
     indent = len(lines[start]) - len(lines[start].lstrip())
@@ -199,6 +229,8 @@ class SymbolIndex:
                 if inside_macro or len(line) > _MAX_LINE:
                     continue
                 name = _match(patterns, line)
+                if not name and language in ("c", "cpp"):
+                    name = _c_signature(lines, index)
                 if name:
                     self._defs.setdefault(name, []).append(_Definition(name, source.path, index))
                     self._count += 1
