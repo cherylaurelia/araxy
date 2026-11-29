@@ -1271,8 +1271,9 @@ class GraphSwarm:
         for o in ruling["objections"]:
             trace.append(f"defence (bypassed), line {o.line}: {o.reason} {o.why}")
         hops = " -> ".join(dict.fromkeys(flow.function for flow in chain.flows))
+        origin = _start_words(source.start)
         description = (
-            f"{_start_words(source.start).capitalize()} in {source.function} ({source.file}, line {source.start.line}) "
+            f"{origin[:1].upper() + origin[1:]} in {source.function} ({source.file}, line {source.start.line}) "
             f"reaches {sink.end.name} in {sink.function} ({sink.file}, line {sink.end.line}) through {hops}, "
             f"with no check on the way that stops it."
         )
