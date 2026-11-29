@@ -18,22 +18,21 @@ _RUBY = [
     re.compile(rf"^\s*def\s+(?:self\.)?{_N}"),
     re.compile(rf"^\s*(?:class|module)\s+{_N}\b"),
 ]
-_SHELL = [
-    re.compile(rf"^\s*function\s+{_N}"),
-    re.compile(rf"^\s*{_N}\s*\(\s*\)\s*\{{?"),
-]
+_SHELL_CALL = re.compile(rf"^\s*{_N}\s*\(\s*\)\s*\{{?")
+_SHELL = [re.compile(rf"^\s*function\s+{_N}"), _SHELL_CALL]
+# A method `name(params) {`: the parentheses balance before the `{`. A call that ends in a
+# callback, `connect(opts, function(err) {`, does not. One level of nesting is allowed in the
+# parameters. No run of text can hold a paren, so the closing one is unique and matching is linear.
+_JS_METHOD = re.compile(
+    rf"^\s*(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*{_N}\s*"
+    rf"\([^;()]*(?:\([^;()]*\)[^;()]*)*\)\s*(?::[^{{;]+)?\{{\s*$"
+)
 _JS = [
     re.compile(rf"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*{_N}\s*[(<]"),
     re.compile(rf"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|enum)\s+{_N}\b"),
     re.compile(rf"^\s*(?:export\s+)?type\s+{_N}\s*(?:<[^=]*>)?\s*="),
     re.compile(rf"^\s*(?:export\s+)?(?:const|let|var)\s+{_N}\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"),
-    # A method `name(params) {`: the parentheses balance before the `{`. A call that ends in a
-    # callback, `connect(opts, function(err) {`, does not. One level of nesting is allowed in the
-    # parameters. No run of text can hold a paren, so the closing one is unique and matching is linear.
-    re.compile(
-        rf"^\s*(?:(?:public|private|protected|static|async|readonly|override|get|set)\s+)*{_N}\s*"
-        rf"\([^;()]*(?:\([^;()]*\)[^;()]*)*\)\s*(?::[^{{;]+)?\{{\s*$"
-    ),
+    _JS_METHOD,
 ]
 _GO = [
     re.compile(rf"^func\s+(?:\([^)]*\)\s*)?{_N}\s*[(\[]"),
@@ -105,6 +104,7 @@ _PATTERNS: dict[str, list[re.Pattern[str]]] = {
     "php": _PHP,
 }
 _NOT_NAMES = frozenset({"if", "for", "while", "switch", "return", "catch", "function", "else", "new", "sizeof"})
+_BY_SHAPE = frozenset({_SHELL_CALL, _JS_METHOD, _C_FUNC, *_TYPED_METHOD})
 
 
 @dataclass(frozen=True)
@@ -316,6 +316,6 @@ def _match(patterns: Iterable[re.Pattern[str]], line: str) -> str:
         if m is None:
             continue
         name = m.group("name")
-        if name and name not in _NOT_NAMES:
+        if name and (pattern not in _BY_SHAPE or name not in _NOT_NAMES):
             return name
     return ""

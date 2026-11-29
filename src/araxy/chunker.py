@@ -742,7 +742,7 @@ def _brace_name(header: str, language: str) -> tuple[str, bool]:
         return named.group(1), True
     for pattern in (_FUNC, _BINDING, _CALL_NAME):
         found = pattern.match(header) if pattern is _CALL_NAME else pattern.search(header)
-        if found and found.group(1) not in _NOT_NAMES:
+        if found and (pattern is _FUNC or found.group(1) not in _NOT_NAMES):
             return found.group(1), container
     return "", container
 
