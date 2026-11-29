@@ -63,10 +63,15 @@ _NOT_A_SINK = re.compile(r"^(?:[\w$]+\.)*(?:log|logger|logging|console|slog|klog
 # Printing to a console is not a sink, except where it writes the page: PHP's echo and print are HTML output.
 _PRINTS = re.compile(r"^(?:print|println|puts|echo)$", re.IGNORECASE)
 
-# A defence "objection" that says protection is missing is the attack's own argument.
+# A defence "objection" that says protection is missing is the attack's own argument. A negation must
+# sit right next to the protection ("no validation", "not escaped", "nothing checks"), so a defence that
+# negates the attack ("no escaping is needed", "no way around the check", "cannot escape") survives.
+_LACKED = r"(?:validation|sanitis\w+|sanitiz\w+|checks?|checking|escaping|allow-?list\w*|verification|restrictions?|bounds?|protection)"
+_DONE = r"(?:validat\w*|sanitis\w*|sanitiz\w*|check\w*|escaped|escaping|allow-?list\w*|verif\w*|restrict\w*|bound\w*|protect\w*)"
 _ARGUES_THE_ATTACK = re.compile(
-    r"\b(?:no|not|never|without|missing|lacks?|lacking|absent|fails? to)\b[^.;]{0,60}"
-    r"\b(?:validat\w*|sanitis\w*|sanitiz\w*|check\w*|escap\w*|allow-?list\w*|verif\w*|restrict\w*|bound\w*|protect\w*)\b"
+    rf"\b(?:no|without|missing|lacks?|lacking|absent)\s+(?:\w+\s+)?{_LACKED}\b(?!\s+(?:(?:is|are)\s+)?(?:needed|necessary|required)\b)"
+    rf"|\b(?:not|never)\s+(?:(?:be|been|being|yet|\w+ly)\s+)?{_DONE}\b"
+    rf"|\b(?:nothing|nobody|fails?\s+to)\s+(?:\w+ly\s+)?(?:{_DONE}|escap\w*)\b"
     r"|\ballow(?:s|ing)\b[^.;]{0,50}\b(?:injection|traversal|attacker|arbitrary|escape)\b"
     r"|\b(?:is|are|remains?)\s+vulnerable\b",
     re.IGNORECASE,
