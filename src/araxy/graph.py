@@ -490,7 +490,8 @@ def link(
                 kept.append(chain)
                 chains[tuple(map(id, path))] = chain
                 sinks.add(spot)
-                reached.add(spot)
+                if not assumed:
+                    reached.add(spot)  # only a verified path excuses the assumed ones
                 continue
             if len(path) >= max_hops:
                 continue
