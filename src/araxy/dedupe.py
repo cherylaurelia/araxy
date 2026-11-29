@@ -65,6 +65,8 @@ def _merge(a: Finding, b: Finding) -> Finding:
         evidence.setdefault((e.file, e.line), e)
     trace = list(keep.trace)
     trace.extend(step for step in other.trace if step not in trace)
+    hop_spans = list(keep.hop_spans)
+    hop_spans.extend(span for span in other.hop_spans if span not in hop_spans)
     if keep.introduced_by_change is True or other.introduced_by_change is True:
         introduced: bool | None = True
     elif keep.introduced_by_change is False or other.introduced_by_change is False:
@@ -85,6 +87,7 @@ def _merge(a: Finding, b: Finding) -> Finding:
         flow_end_line=max((max(f.flow_line, f.flow_end_line) for f in flows), default=0),
         evidence=[evidence[k] for k in sorted(evidence)],
         trace=trace,
+        hop_spans=hop_spans,
         introduced_by_change=introduced,
     )
 
@@ -93,9 +96,9 @@ def dedupe(findings: Sequence[Finding]) -> list[Finding]:
     """Merge duplicates and return the survivors ranked (see `rank`).
 
     When merging, keep the finding with the higher severity, then higher confidence, then the
-    longer description; union the evidence (de-duplicated by file and line, sorted) and the
-    trace; widen line..end_line (and the flow span, when both are in the same file) to cover
-    both; introduced_by_change is True if either is True,
+    longer description; union the evidence (de-duplicated by file and line, sorted), the
+    trace and the hop spans; widen line..end_line (and the flow span, when both are in the same
+    file) to cover both; introduced_by_change is True if either is True,
     else False if either is False, else None. Merging is transitive. Inputs are not mutated.
     Survivors get stable ids "ARX-001", "ARX-002", ... in ranked order.
     """
