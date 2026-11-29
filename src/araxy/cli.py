@@ -445,7 +445,7 @@ def _merge_results(security: ScanResult, bugs: ScanResult, *, both: bool) -> Sca
     stats["seconds"] = round(stats.get("seconds", 0) + bugs.stats.get("seconds", 0), 3)
     if not both:
         stats["units"], stats["units_total"] = bugs.stats.get("units", 0), bugs.stats.get("units_total", 0)
-    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence"):
+    for name in ("units", "suspects", "confirmed", "refuted", "uncertain", "dropped_evidence", "dropped_by_limit"):
         stats[f"review_{name}"] = bugs.stats.get(name, 0)
     return ScanResult(
         findings=dedupe([*security.findings, *bugs.findings]),

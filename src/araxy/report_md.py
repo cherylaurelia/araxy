@@ -137,6 +137,8 @@ def _scan_details(result: ScanResult) -> list[str]:
     for key, label in (("units", "Units reviewed"), ("llm_calls", "Model calls")):
         if key in stats:
             lines.append(f"- {label}: {_number(stats[key])}")
+    if stats.get("review_dropped_by_limit"):
+        lines.append(f"- Confirmed defects left out by --max-comments: {_number(stats['review_dropped_by_limit'])}")
     tokens = [
         f"{_number(stats[key])} {name}"
         for key, name in (("prompt_tokens", "prompt"), ("completion_tokens", "completion"))
