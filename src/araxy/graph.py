@@ -1058,7 +1058,10 @@ class GraphSwarm:
                     with lock:
                         errors.append(f"{unit.id}: second reading: {exc}")
                         counts["flows_dropped"] += exc.dropped
-                except (LLMError, Exception):  # noqa: BLE001 - a failed repair leaves the first reading in place
+                except Exception as exc:  # noqa: BLE001 - a failed repair leaves the first reading in place, and says so
+                    detail = str(exc) if isinstance(exc, LLMError) else f"unexpected {type(exc).__name__}: {str(exc)[:300]}"
+                    with lock:
+                        errors.append(f"{unit.id}: second reading: {detail}")
                     return []
                 extra = [self._verify(flow) for flow in more]
                 self._emit("facts", {"unit_id": unit.id, "flows": extra, "repair": True})
