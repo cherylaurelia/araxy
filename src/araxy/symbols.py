@@ -204,7 +204,7 @@ def _ruby_end(lines: list[str], start: int) -> int:
     return start
 
 
-def _brace_end(lines: list[str], start: int, limit: int) -> int:
+def _brace_end(lines: list[str], start: int, limit: int, lifetimes: bool = False) -> int:
     """Where the braces opened at or after `start` balance, ignoring strings and comments roughly."""
     depth = 0
     parens = 0  # inside the signature's (...), `{}` is a default value or a type, not the body
@@ -231,13 +231,14 @@ def _brace_end(lines: list[str], start: int, limit: int) -> int:
                 in_block = True
                 j += 1
             elif ch in "\"'`":
-                quote = ch
+                if ch != "'" or not lifetimes or line[j + 1 : j + 2] == "\\" or line[j + 2 : j + 3] == "'":
+                    quote = ch
             elif ch in "()" and not opened:
                 parens = max(0, parens + (1 if ch == "(" else -1))
-            elif ch == "{" and not parens:
+            elif ch == "{" and (opened or not parens or line[:j].rstrip().endswith((")", "=>"))):
                 depth += 1
                 opened = True
-            elif ch == "}" and not parens:
+            elif ch == "}" and (opened or not parens):
                 depth -= 1
                 if opened and depth <= 0:
                     return i
@@ -326,7 +327,7 @@ class SymbolIndex:
             while end + 1 < len(lines) and lines[end].rstrip().endswith("\\"):
                 end += 1
         else:
-            end = _brace_end(lines, d.line, context_lines)
+            end = _brace_end(lines, d.line, context_lines, language == "rust")
         end = max(d.line, min(end, d.line + context_lines - 1, len(lines) - 1))
         return Snippet(
             file=d.file,
