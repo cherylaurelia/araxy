@@ -151,10 +151,19 @@ decide it, and writes the comment for the author. Changed files of any text type
 not only source code. `--about "the pull request's title"` gives the reviewers that context, and
 `--max-comments N` (default 5) keeps the review to the most serious and most certain defects.
 
-This mode is new. Its only measurement so far is rough: on ten pull requests from Martian's Code
-Review Bench, with a cheap model spotting, Claude Haiku 5.5 checking and Haiku standing in for the
-benchmark's judge, it reached 44% precision and 35% recall at five comments per pull request. That
-is not a leaderboard result: the benchmark has 50 pull requests and a different judge model.
+Measured on ten held-out pull requests from Martian's Code Review Bench (31 known issues; none of
+these pull requests was used for tuning), with `--strong`, five comments per pull request, and
+Claude Opus 4.5 as the judge, the same judge model Martian used:
+
+| Model doing every step | Precision | Recall | F1 | F2 | Cost |
+| --- | --- | --- | --- | --- | --- |
+| Claude Mythos 5.2 (effort medium) | 44.8% | 41.9% | 43.3 | 42.5 | about $4.90 per pull request at list price |
+| GLM 5.3 (reasoning effort low) | 36.8% | 45.2% | 40.6 | 43.2 | about $0.09 per pull request |
+
+Read these with their limits. Ten pull requests is a small sample: repeated runs of the same setup
+moved F1 by about 8 points. The public leaderboard ranks tools by F2 over all 50 pull requests,
+where the leading tools score about 58 to 65, so this is not a leaderboard result. Changes that
+raised the score on the ten tuning pull requests mostly did not carry over to these held-out ones.
 
 ## Install
 
