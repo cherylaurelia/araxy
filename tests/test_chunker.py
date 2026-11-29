@@ -871,3 +871,9 @@ def test_a_unit_over_the_character_cap_is_cut_between_lines():
     assert len(units) >= 6 and all(len(u.text) <= 10_000 for u in units)
     with pytest.raises(ValueError):
         chunk_file(SourceFile("a.js", "javascript", "x\n"), max_chars=0)
+
+
+def test_windows_of_one_long_line_have_distinct_ids() -> None:
+    units = chunk_file(SourceFile("a.js", "javascript", "x = '" + "y" * 60_000 + "';\n"))
+    assert len(units) > 1 and len({u.id for u in units}) == len(units)
+    assert units[0].id == "a.js:1-1" and units[1].id == "a.js:1-1~1"

@@ -90,10 +90,14 @@ def chunk_file(
         return []
     finder = _finder_for(_canonical_language(source.language), lines)
     segments = _cover(finder, 0, len(lines) - 1, finder(0, len(lines) - 1, 0), max_lines)
-    return [
-        Unit(file=source.path, language=source.language, start_line=start + 1, end_line=end + 1, text=text, name=name)
-        for start, end, name, text in _cap_chars(lines, blank, _pack(segments, blank, max_lines, overlap), max_chars)
-    ]
+    units: list[Unit] = []
+    seen: dict[tuple[int, int], int] = {}
+    for start, end, name, text in _cap_chars(lines, blank, _pack(segments, blank, max_lines, overlap), max_chars):
+        part = seen.get((start, end), -1) + 1  # windows of one long line share their lines, not their id
+        seen[(start, end)] = part
+        units.append(Unit(file=source.path, language=source.language, start_line=start + 1, end_line=end + 1,
+                          text=text, name=name, part=part))
+    return units
 
 
 def enclosing_definition(unit: Unit, line: int) -> tuple[int, int, str] | None:

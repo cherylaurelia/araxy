@@ -75,10 +75,12 @@ class Unit:
     end_line: int
     text: str
     name: str = ""  # the function or class it holds, when known
+    part: int = 0  # the window number, when one line too long for a unit is cut into several
 
     @property
     def id(self) -> str:
-        return f"{self.file}:{self.start_line}-{self.end_line}"
+        base = f"{self.file}:{self.start_line}-{self.end_line}"
+        return f"{base}~{self.part}" if self.part else base
 
     def numbered(self) -> str:
         """The text with each line prefixed by its real line number, so agents can cite lines."""
