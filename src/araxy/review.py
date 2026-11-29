@@ -448,7 +448,8 @@ Reply with exactly this JSON shape:
     }
 
     def run(
-        self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = ()
+        self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed = (), context: Sequence[Snippet] = (),
+        overview: str = "",
     ) -> Check:
         """Ask once. Evidence gets its file from whichever of the unit or a context snippet holds
         the quote on the line. A "confirmed" ruling with no evidence or no comment is downgraded to "uncertain"."""
@@ -465,6 +466,8 @@ Reply with exactly this JSON shape:
         extra = fence_context(context)
         if extra:
             parts.append(extra)
+        if overview:
+            parts.append(overview)
         reply = self.ask("\n\n".join(parts))
         evidence: list[Evidence] = []
         for item in reply.get("evidence") or []:
@@ -490,6 +493,21 @@ Reply with exactly this JSON shape:
             severity=severity if severity in SEVERITIES else "medium",
             fix=_text(reply.get("fix"), 500),
         )
+
+
+class StrongCheckerAgent(CheckerAgent):
+    """The checker for `--strong`: shown what the spotter was shown, the whole changed file and
+    the rest of the pull request, so a suspicion that rests on code far away can be decided."""
+
+    SYSTEM: ClassVar[str] = CheckerAgent.SYSTEM.replace(
+        """You get the suspicion inside <suspect> and the code inside <code>. A + before a line number marks a \
+line the pull request added or edited. <removed> lists lines it deleted. Sometimes definitions the code \
+uses come inside <context>.""",
+        """You get the suspicion inside <suspect> and one changed file whole inside <code>. A + before a line \
+number marks a line the pull request added or edited. <removed> lists lines it deleted. <other-changes> \
+shows what the pull request changed in its other files. <context> holds definitions the changed lines \
+call, and places elsewhere that call the changed functions.""",
+    )
 
 
 _COUNTERS = ("suspects", "confirmed", "refuted", "uncertain", "dropped_evidence")
@@ -529,10 +547,9 @@ class ReviewSwarm:
     - One failing step loses that suspect or unit, never the review; BudgetExceeded stops new work.
     - `max_findings` keeps only that many findings: first those on lines the change touched (so
       the limit never hides one from a PR gate), then the most severe and most certain.
-    - A finding's flow span is the part of its unit the checker was shown (all of it unless
-      --strong cut a window): the change that breaks a line is often elsewhere in the unit, a
-      deleted check a few lines up. Changed lines outside the window count when they name
-      something the flagged code names.
+    - A finding's flow span is its unit, or under --strong a window around the flagged line: the
+      change that breaks a line is often elsewhere in the unit, a deleted check a few lines up.
+      Changed lines outside the window count when they name something the flagged code names.
     - Findings carry `category` (the kind of defect) and no CWE. Two findings at the same line of
       the same file are one; the more confident is kept.
     """
@@ -578,7 +595,7 @@ class ReviewSwarm:
         self._event_lock = threading.Lock()
         gate = threading.BoundedSemaphore(concurrency)
         self.spotter = (StrongSpotterAgent if strong else SpotterAgent)(_Limited(model, gate), self.budget)
-        self.checker = CheckerAgent(_Limited(judge if judge is not None else model, gate), self.budget)
+        self.checker = (StrongCheckerAgent if strong else CheckerAgent)(_Limited(judge if judge is not None else model, gate), self.budget)
 
     def scan(self, units: Sequence[Unit]) -> ScanResult:
         if self.strong:
@@ -756,7 +773,7 @@ class ReviewSwarm:
         return context
 
     def _window(self, unit: Unit, line: int, added: Ranges) -> tuple[Unit, list[Snippet]]:
-        """For --strong: the part of a whole-file unit the checker is shown: a window around one
+        """For --strong: the part of a whole-file unit a finding's flow span covers: a window around one
         line, and as snippets the added or edited lines that fall outside it (a changed signature
         far from the call that now breaks)."""
         if unit.end_line - unit.start_line < 2 * _CHECK_LINES:
@@ -828,7 +845,7 @@ class ReviewSwarm:
             outcome.counts["suspects"] += len(suspects)
             def check(s: Suspect) -> _Outcome:
                 view, far = self._window(unit, s.line, added) if self.strong else (unit, [])
-                return self._check(unit, s, added, removed, context, view, far)
+                return self._check(unit, s, added, removed, context, view, far, overview)
 
             for part in checks.map(check, suspects):
                 outcome.findings.extend(part.findings)
@@ -849,13 +866,14 @@ class ReviewSwarm:
 
     def _check(
         self, unit: Unit, suspect: Suspect, added: Ranges, removed: Removed, context: Sequence[Snippet],
-        view: Unit | None = None, far: Sequence[Snippet] = (),
+        view: Unit | None = None, far: Sequence[Snippet] = (), overview: str = "",
     ) -> _Outcome:
-        """`view`, when given, is the part of `unit` the checker is shown, and `far` the changed lines outside it."""
+        """The checker sees what the spotter saw: `unit`, `context` and `overview`. `view`, when given,
+        is the part of `unit` a finding's flow span covers, and `far` the changed lines outside it."""
         part = _Outcome()
         shown = view or unit
         try:
-            check = self.checker.run(shown, suspect, added, removed, [*context, *far])
+            check = self.checker.run(unit, suspect, added, removed, context, overview)
         except BudgetExceeded:
             part.budget_exhausted = True
             return part

@@ -326,7 +326,7 @@ def test_spotter_context_brings_the_definitions_the_changed_lines_call() -> None
 
 
 def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers() -> None:
-    from araxy.review import StrongSpotterAgent
+    from araxy.review import StrongCheckerAgent, StrongSpotterAgent
 
     shop = "def total(items, discount):\n" + "".join(f"    x{n} = {n}\n" for n in range(200)) + "    return x1 * discount\n"
     cart = "from shop import total\n\n\ndef checkout(items):\n    return total(items)\n"
@@ -339,7 +339,7 @@ def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers
             seen.append(user)
             return json.dumps({"defects": [{"line": 1, "kind": "api", "claim": "total now needs discount; checkout passes none.",
                                             "reason": "cart.py line 5"}], "needs": []})
-        if system.startswith(CheckerAgent.SYSTEM):
+        if system.startswith(StrongCheckerAgent.SYSTEM):
             seen.append(user)
             return json.dumps({"evidence": [{"line": 1, "quote": "def total(items, discount):"}], "reasoning": "r",
                                "status": "confirmed", "confidence": 0.9, "title": "Missing argument",
@@ -352,6 +352,33 @@ def test_strong_mode_shows_the_whole_file_the_rest_of_the_change_and_the_callers
     assert spotted and 'lines="1-202"' in spotted[0]
     assert '<other-changes file="cart.py">' in spotted[0] and "+5|     return total(items)" in spotted[0]
     assert 'symbol="call to total" file="cart.py"' in spotted[0]
+    assert "<other-changes>" in StrongCheckerAgent.SYSTEM
     checked = [u for u in seen if "<suspect>" in u and "shop.py" in u]
-    assert checked and 'lines="1-61"' in checked[0]
-    assert any(f.file == "shop.py" and f.line == 1 for f in result.findings)
+    assert checked and 'lines="1-202"' in checked[0] and "202|     return x1 * discount" in checked[0]
+    assert '<other-changes file="cart.py">' in checked[0] and "+5|     return total(items)" in checked[0]
+    assert 'symbol="call to total" file="cart.py"' in checked[0]
+    (finding,) = [f for f in result.findings if f.file == "shop.py" and f.line == 1]
+    assert (finding.flow_line, finding.flow_end_line) == (1, 61)
+
+
+def test_without_strong_the_checker_sees_only_its_unit() -> None:
+    shop = "def total(items, discount):\n    return sum(items) * discount\n"
+    cart = "from shop import total\n\n\ndef checkout(items):\n    return total(items)\n"
+    files = {"shop.py": shop, "cart.py": cart}
+    checked: list[tuple[str, str]] = []
+
+    def reply(system: str, user: str) -> str:
+        if system.startswith(SpotterAgent.SYSTEM):
+            found = [{"line": 1, "kind": "api", "claim": "total now needs discount.", "reason": "r"}] if 'file="shop.py"' in user else []
+            return json.dumps({"defects": found, "needs": []})
+        checked.append((system, user))
+        return json.dumps({"evidence": [], "reasoning": "r", "status": "refuted", "confidence": 0.8})
+
+    units = [u for path, text in files.items() for u in chunk_file(SourceFile(path, "python", text))]
+    ReviewSwarm(ScriptedModel(reply), files=files, added={"shop.py": [(1, 1)], "cart.py": [(5, 5)]}).scan(units)
+    ((system, user),) = checked
+    assert system.startswith(CheckerAgent.SYSTEM)
+    suspect = Suspect(unit_id="", line=1, kind="api", claim="total now needs discount.", reason="r")
+    expected = CheckerAgent(ScriptedModel([json.dumps({"reasoning": "r", "status": "refuted", "confidence": 0.8})]))
+    expected.run(units[0], suspect, [(1, 1)])
+    assert user == expected.model.calls[0][1] and "<other-changes" not in user
