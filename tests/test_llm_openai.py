@@ -692,3 +692,21 @@ def test_tls_context_uses_the_system_bundle_when_python_has_none(monkeypatch: py
     Paths.cafile = "/somewhere"  # type: ignore[assignment]
     llm_openai._tls_context()
     assert loaded == []
+
+
+def test_judge_runs_on_its_own_server_with_its_own_key(server: FakeServer) -> None:
+    """README: ARAXY_JUDGE_BASE_URL and ARAXY_JUDGE_API_KEY move the judging step alone to another server."""
+    from araxy.cli import _build_parser, _load_judge, _load_model
+
+    server.replies = [ok("ruled")]
+    env = {
+        "ARAXY_BASE_URL": "http://127.0.0.1:9/v1", "ARAXY_MODEL": "cheap", "ARAXY_API_KEY": "main-key",
+        "ARAXY_JUDGE_MODEL": "judge", "ARAXY_JUDGE_BASE_URL": server.base_url, "ARAXY_JUDGE_API_KEY": "judge-key",
+    }
+    args = _build_parser().parse_args(["scan", ".", "--base-url", "http://127.0.0.1:9/v1"])
+    judge = _load_judge(args, env)
+    assert judge is not None and judge.name == "judge"
+    assert judge.complete("s", "u").text == "ruled"
+    assert server.seen[0].headers["authorization"] == "Bearer judge-key"
+    assert server.seen[0].body["model"] == "judge"
+    assert _load_model(args, env).name == "cheap"

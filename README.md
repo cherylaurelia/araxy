@@ -197,6 +197,7 @@ Some settings are not part of the protocol and differ between providers:
 | `ARAXY_EXTRA_BODY`            | A JSON object merged into every request, for example `{"reasoning": {"enabled": false}}` to stop a model thinking before each answer (OpenRouter's spelling) |
 | `ARAXY_OUTPUT_HEADROOM`       | Tokens added to every call's output limit, for models whose thinking counts against it |
 | `ARAXY_JUDGE_EXTRA_BODY`, `ARAXY_JUDGE_OUTPUT_HEADROOM` | The same two settings for the judging step only, so one model can answer the other steps directly and think only when it judges |
+| `ARAXY_JUDGE_BASE_URL`, `ARAXY_JUDGE_API_KEY` | Another server and key for the judging step only, for example a cheap hosted model for the other steps and a local proxy for the judge |
 
 A reply that is cut off at the output limit is asked again with more room, up to four times the
 limit. TLS certificates are always verified; where Python ships without a certificate store (the

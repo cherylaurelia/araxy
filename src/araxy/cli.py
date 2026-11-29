@@ -480,14 +480,16 @@ def _load_model(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel:
 
 
 def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel | None:
-    """The judging step's own model (--judge-model, else ARAXY_JUDGE_MODEL) on the same server, or None.
+    """The judging step's own model (--judge-model, else ARAXY_JUDGE_MODEL), or None.
 
-    ARAXY_JUDGE_EXTRA_BODY and ARAXY_JUDGE_OUTPUT_HEADROOM, when set, replace ARAXY_EXTRA_BODY and
-    ARAXY_OUTPUT_HEADROOM for the judge, so the same model can, for example, think before it
-    rules and answer the other steps directly. Either of them alone is enough to get a judge.
+    ARAXY_JUDGE_EXTRA_BODY, ARAXY_JUDGE_OUTPUT_HEADROOM, ARAXY_JUDGE_BASE_URL and
+    ARAXY_JUDGE_API_KEY, when set, replace their ARAXY_* counterparts for the judge only, so the
+    judge can think while the other steps answer directly, or run on another server. Any of them
+    alone is enough to get a judge.
     """
     name = args.judge_model if args.judge_model is not None else env.get("ARAXY_JUDGE_MODEL", "")
-    own = [key for key in ("ARAXY_JUDGE_EXTRA_BODY", "ARAXY_JUDGE_OUTPUT_HEADROOM") if key in env]
+    own = [key for key in ("ARAXY_JUDGE_EXTRA_BODY", "ARAXY_JUDGE_OUTPUT_HEADROOM", "ARAXY_JUDGE_BASE_URL",
+                           "ARAXY_JUDGE_API_KEY") if key in env]
     if not name.strip() and not own:
         return None
     merged = dict(env)
@@ -495,10 +497,10 @@ def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel |
         merged["ARAXY_MODEL"] = args.model
     if name.strip():
         merged["ARAXY_MODEL"] = name.strip()
-    for key in own:
-        merged[key.replace("_JUDGE", "")] = env[key]
     if args.base_url is not None:
         merged["ARAXY_BASE_URL"] = args.base_url
+    for key in own:
+        merged[key.replace("_JUDGE", "")] = env[key]
     try:
         return OpenAICompatModel.from_env(merged)
     except LLMError as exc:
