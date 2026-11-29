@@ -12,6 +12,7 @@ import pytest
 
 from araxy import cli
 from araxy.llm import ChatModel, ScriptedModel
+from araxy.llm_cache import CachedModel
 from araxy.llm_openai import OpenAICompatModel
 from araxy.types import Evidence, Finding, ScanResult, Unit
 
@@ -86,7 +87,7 @@ def swarm(monkeypatch: pytest.MonkeyPatch) -> type[FakeSwarm]:
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    for name in ("ARAXY_API_KEY", "ARAXY_MODEL", "ARAXY_BASE_URL"):
+    for name in ("ARAXY_API_KEY", "ARAXY_MODEL", "ARAXY_BASE_URL", "ARAXY_CACHE_DIR"):
         monkeypatch.delenv(name, raising=False)
     home = tmp_path / "home"
     home.mkdir()
@@ -923,6 +924,56 @@ def test_graph_engine_writes_report_graph_and_trace(project: Path, tmp_path: Pat
     assert {(n["kind"], n["status"]) for n in nodes} >= {("ground", "verified"), ("conclusion", "verified"), ("outcome", "confirmed")}
     kinds = [json.loads(line)["kind"] for line in trace.read_text().splitlines()]
     assert "facts" in kinds and "chain" in kinds
+
+
+def test_a_cached_rerun_makes_no_model_calls(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cache = tmp_path / "cache"
+    argv = ["scan", str(project), "--engine", "graph", "--format", "json", "-q"]
+    first = ScriptedModel(_graph_model)
+    assert run([*argv, "--cache", str(cache)], model=first) == 1
+    cold = json.loads(capsys.readouterr().out)
+    assert first.calls and cold["stats"]["cache_misses"] == len(first.calls) and cold["stats"]["cache_hits"] == 0
+    monkeypatch.setenv("ARAXY_CACHE_DIR", str(cache))
+    second = ScriptedModel([])
+    assert run(argv, model=second) == 1
+    warm = json.loads(capsys.readouterr().out)
+    assert second.calls == []
+    assert warm["stats"]["cache_hits"] == len(first.calls) and warm["stats"]["cache_misses"] == 0
+    assert warm["findings"] == cold["findings"]
+
+
+def test_without_a_cache_the_stats_say_nothing_of_one(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(["scan", str(project), "--engine", "graph", "--format", "json", "-q"], model=ScriptedModel(_graph_model)) == 1
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert "cache_hits" not in stats and "cache_misses" not in stats
+
+
+def test_an_unusable_cache_directory_is_refused_before_any_model_call(
+    project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    taken = tmp_path / "file"
+    taken.write_text("")
+    model = ScriptedModel(_graph_model)
+    assert run(["scan", str(project), "--engine", "graph", "-q", "--cache", str(taken)], model=model) == 2
+    assert model.calls == [] and "--cache" in capsys.readouterr().err
+    assert run(["scan", str(project), "--engine", "graph", "-q", "--cache", str(taken / "sub")], model=model) == 2
+    assert model.calls == []
+
+
+def test_the_main_model_and_the_judge_are_cached_under_their_own_settings(
+    swarm: type[FakeSwarm], project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ARAXY_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("ARAXY_MODEL", "main-model")
+    monkeypatch.setenv("ARAXY_API_KEY", SECRET)
+    monkeypatch.setenv("ARAXY_CACHE_DIR", str(tmp_path / "cache"))
+    assert cli.main(["scan", str(project), "-q", "--judge-model", "judge-model"]) == 0
+    (instance,) = swarm.instances
+    main, judge = instance.model, instance.kwargs["models"]["skeptic"]
+    assert isinstance(main, CachedModel) and isinstance(judge, CachedModel)
+    assert (main.name, judge.name) == ("main-model", "judge-model")
 
 
 def test_graph_file_needs_the_graph_engine(swarm: type[FakeSwarm], project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

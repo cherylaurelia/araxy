@@ -814,3 +814,14 @@ def test_a_call_waiting_on_an_in_flight_402_stops_once_credit_runs_out() -> None
     with pytest.raises(CreditsExhausted):
         model.complete("s", "u")
     assert post.calls == 2
+
+
+def test_settings_name_what_shapes_a_reply_and_never_the_key() -> None:
+    model = OpenAICompatModel("https://example.test/v1/", "m", SECRET, extra_body={"b": 1, "a": 2}, output_headroom=7)
+    assert model.settings == {
+        "url": "https://example.test/v1/chat/completions",
+        "model": "m",
+        "extra_body": {"b": 1, "a": 2},
+        "output_headroom": 7,
+    }
+    assert SECRET not in json.dumps(model.settings)

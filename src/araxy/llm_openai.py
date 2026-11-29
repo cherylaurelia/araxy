@@ -140,6 +140,17 @@ class OpenAICompatModel:
     def __repr__(self) -> str:
         return f"OpenAICompatModel(url={self._url!r}, model={self.name!r})"
 
+    @property
+    def settings(self) -> dict[str, Any]:
+        """Everything besides the messages that shapes a reply: the endpoint, the model,
+        extra_body and output_headroom. Never the API key."""
+        return {
+            "url": self._url,
+            "model": self.name,
+            "extra_body": dict(self._extra_body),
+            "output_headroom": self._output_headroom,
+        }
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "OpenAICompatModel":
         """Build from ARAXY_BASE_URL, ARAXY_MODEL and ARAXY_API_KEY (optional).

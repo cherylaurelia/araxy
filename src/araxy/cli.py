@@ -22,6 +22,7 @@ from .diff import ChangedLines, git_diff, mark_introduced, parse_unified_diff, u
 from .gitrun import run_git
 from .graph import GraphSwarm, to_mermaid
 from .llm import ChatModel, LLMError
+from .llm_cache import CachedModel
 from .llm_openai import OpenAICompatModel
 from .report_md import render_markdown
 from .repo import detect_language, iter_source_files
@@ -144,6 +145,10 @@ def _build_parser() -> _Parser:
     common.add_argument("--base-url", help="server URL; overrides ARAXY_BASE_URL")
     common.add_argument("--dry-run", action="store_true", help="list what would be reviewed; no model calls")
     common.add_argument("--trace", metavar="FILE", help="write what every step said, one JSON object per line")
+    common.add_argument(
+        "--cache", metavar="DIR",
+        help="keep every model reply in DIR and reuse it when the same call comes again (or ARAXY_CACHE_DIR)",
+    )
     common.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
 
     parser = _Parser(
@@ -507,6 +512,34 @@ def _load_judge(args: argparse.Namespace, env: Mapping[str, str]) -> ChatModel |
         raise _UsageError(f"araxy: {exc}") from None
 
 
+def _cached(
+    args: argparse.Namespace, env: Mapping[str, str], model: ChatModel, judge: ChatModel | None
+) -> tuple[ChatModel, ChatModel | None, list[CachedModel]]:
+    """`model` and `judge` behind a reply cache in --cache DIR (else ARAXY_CACHE_DIR), when one is set.
+
+    DIR is created if missing and refused, before any model call, when it cannot be created or
+    written. Each model's cache salt is its own settings, so the two never share a reply unless
+    they would send the same request.
+    """
+    directory = args.cache if args.cache is not None else env.get("ARAXY_CACHE_DIR", "")
+    if not directory.strip():
+        return model, judge, []
+    try:
+        os.makedirs(directory, exist_ok=True)
+    except OSError as exc:
+        raise _UsageError(f"--cache {directory}: cannot create it: {exc.strerror or exc}") from None
+    if not (os.path.isdir(directory) and os.access(directory, os.W_OK | os.X_OK)):
+        raise _UsageError(f"--cache {directory}: not a writable directory")
+
+    def wrap(inner: ChatModel) -> CachedModel:
+        settings = inner.settings if isinstance(inner, OpenAICompatModel) else {"model": inner.name}
+        return CachedModel(inner, directory, json.dumps(settings, sort_keys=True))
+
+    cached_model = wrap(model)
+    cached_judge = wrap(judge) if judge is not None else None
+    return cached_model, cached_judge, [c for c in (cached_model, cached_judge) if c is not None]
+
+
 def _call_bound(units: int, max_calls: int | None) -> str:
     """The dry-run line about model calls."""
     if max_calls is not None:
@@ -668,6 +701,9 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     for option, value in (("--output", args.output), ("--trace", args.trace), ("--graph", getattr(args, "graph", None))):
         _check_output_dir(option, value)
         _check_output_path(option, value, args.path)
+    caches: list[CachedModel] = []
+    if model is not None and not args.dry_run:
+        model, judge, caches = _cached(args, os.environ, model, judge)
     plan = _plan(args.path, args, base, head)
     if args.dry_run:
         if args.format == "json":
@@ -681,6 +717,9 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     trace: list[str] | None = [] if args.trace else None
     graph: dict[str, Any] | None = {} if getattr(args, "graph", None) else None
     result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge, trace, graph)
+    if caches:
+        result.stats["cache_hits"] = sum(c.hits for c in caches)
+        result.stats["cache_misses"] = sum(c.misses for c in caches)
     _redact_result(result, console)
     if graph is not None:
         text = to_mermaid(graph) if args.graph.lower().endswith(".mmd") else json.dumps(graph, ensure_ascii=False, indent=1) + "\n"
@@ -724,6 +763,7 @@ def _run_bench(args: argparse.Namespace, model: ChatModel | None, console: _Cons
     if model is None:
         model = _load_model(args, os.environ)
         judge = _load_judge(args, os.environ)
+    model, judge, _ = _cached(args, os.environ, model, judge)
     budget = Budget(args.max_calls, args.max_tokens)
     incomplete = False
 
@@ -775,6 +815,8 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
                                        an upper bound on model calls, without calling a model
       --trace FILE                     (scan, pr) write what every step said about every lead,
                                        one JSON object per line, to see where a flaw was lost
+      --cache DIR                      keep every model reply in DIR (or ARAXY_CACHE_DIR) and
+                                       reuse it on a rerun instead of paying for it again
       -q/--quiet                       no progress on stderr
 
     Exit codes: 0 clean, 1 findings at or above --fail-on, 2 usage or configuration error

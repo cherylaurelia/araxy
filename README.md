@@ -260,6 +260,7 @@ Common options:
 | `--about TEXT` | | `pr`: the pull request's title, for the bug reviewers |
 | `--max-comments N` | `5` | `pr` with `--review bugs` or `all`: report at most N defects |
 | `--trace FILE` | | Write what every step said about every lead, one JSON object per line |
+| `--cache DIR` | | Keep every model reply in DIR (or `ARAXY_CACHE_DIR`) and reuse it when the same call comes again, so a rerun pays only for the calls that failed or changed |
 | `--dry-run` | | List the files and units that would be reviewed and an upper bound on model calls, without calling a model |
 | `-q`, `--quiet` | | No progress on stderr |
 
