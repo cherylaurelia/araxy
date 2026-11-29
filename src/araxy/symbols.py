@@ -144,11 +144,38 @@ def _c_signature(lines: list[str], i: int) -> str:
     return ""
 
 
+def _python_brackets(line: str, quote: str) -> tuple[int, str]:
+    """(opened minus closed brackets in the code of `line`, the triple quote still open at its end).
+
+    Strings and comments are not code. `quote` is the triple quote open at the start of `line`.
+    """
+    delta = 0
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif line.startswith(quote, i):
+                i += len(quote) - 1
+                quote = ""
+        elif ch == "#":
+            break
+        elif ch in "\"'":
+            quote = ch * 3 if line.startswith(ch * 3, i) else ch
+            i += len(quote) - 1
+        else:
+            delta += (ch in "([{") - (ch in ")]}")
+        i += 1
+    return delta, quote if len(quote) == 3 else ""
+
+
 def _python_end(lines: list[str], start: int) -> int:
     """The last line of the indented block that starts at `start` (0-based)."""
     indent = len(lines[start]) - len(lines[start].lstrip())
     end = start
     depth = 0
+    quote = ""
     for i in range(start, len(lines)):
         line = lines[i]
         stripped = line.strip()
@@ -157,7 +184,8 @@ def _python_end(lines: list[str], start: int) -> int:
                 break
         if stripped:
             end = i
-        depth = max(0, depth + sum(line.count(c) for c in "([{") - sum(line.count(c) for c in ")]}"))
+        delta, quote = _python_brackets(line, quote)
+        depth = max(0, depth + delta)
     return end
 
 
