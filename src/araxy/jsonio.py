@@ -423,12 +423,16 @@ def ask_json(
         )
         if budget is not None:
             budget.charge(completion)
+        truncated = getattr(completion, "truncated", False)
+        if truncated:
+            # Cut off at the output limit, perhaps while still thinking: whatever goes wrong
+            # next, ask again with more room. A complete object inside the cut-off one does not
+            # make the answer complete.
+            room = min(room * 2, max(max_tokens * _MAX_ROOM_FACTOR, max_tokens))
         found = candidates(completion.text)
         if not found:
             last_error = JSONParseError("no JSON object or array found in the text")
-            if getattr(completion, "truncated", False):
-                # Cut off at the output limit, perhaps while still thinking: give it more room.
-                room = min(room * 2, max(max_tokens * _MAX_ROOM_FACTOR, max_tokens))
+            if truncated:
                 last_error = JSONParseError("the reply was cut off at the output limit before a complete JSON object")
                 problem = "it was cut off before the JSON object was complete. Answer more briefly."
                 prompt = _feedback(user, problem, completion.text)
