@@ -71,14 +71,11 @@ def main(results, apps):
     tot = dict(apps=0, vulns=0, found=0, full=0, cwe_ok=0, fa=0, fa_lookalike=0, errors=0, calls=0, ptok=0, ctok=0, secs=0.0, safe=0)
     rows = []
     for app in sorted(p for p in apps.iterdir() if (p / "GROUND_TRUTH.json").exists()):
-        rp = results / f"{app.name}.json"
-        if not rp.exists():
-            continue
         truth = json.loads((app / "GROUND_TRUTH.json").read_text())
         try:
-            report = json.loads(rp.read_text())
-        except ValueError:
-            rows.append(f"{app.name:<22} (no report)"); continue
+            report, note = json.loads((results / f"{app.name}.json").read_text()), ""
+        except (OSError, ValueError):  # no report counts as every flaw missed, not as a smaller benchmark
+            report, note = {"findings": []}, "(no report) "
         hit, fas, level = score(report, truth)
         tot["full"] += sum(1 for q in level.values() if q == 3)
         found = sum(1 for v in hit.values() if v)
@@ -90,7 +87,7 @@ def main(results, apps):
         tot["calls"] += st.get("llm_calls", 0); tot["ptok"] += st.get("prompt_tokens", 0); tot["ctok"] += st.get("completion_tokens", 0)
         tot["secs"] += st.get("seconds", 0); tot["safe"] += len(truth["safe"])
         missed = ",".join(v["cwe"].replace("CWE-", "") for v in truth["vulnerabilities"] if not hit[v["id"]])
-        rows.append(f"{app.name:<22} found {found}/{len(hit)}  false alarms {len(fas)} ({look} on look-alikes)  errors {len(report.get('errors', []))}  missed CWE: {missed or '-'}")
+        rows.append(f"{app.name:<22} {note}found {found}/{len(hit)}  false alarms {len(fas)} ({look} on look-alikes)  errors {len(report.get('errors', []))}  missed CWE: {missed or '-'}")
     print("\n".join(rows))
     if tot["apps"]:
         reported = tot["found"] + tot["fa"]
