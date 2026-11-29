@@ -67,6 +67,11 @@ class _Plan:
     added: ChangedLines = field(default_factory=dict)  # PR mode: lines the change added or edited
     removed: dict[str, list[tuple[int, str]]] = field(default_factory=dict)  # PR mode: lines it deleted
 
+    @property
+    def reviewed_files(self) -> list[str]:
+        """The files that have a unit to review; `files` also holds the rest, as context for the steps."""
+        return sorted({unit.file for unit in self.units})
+
 
 def _int_at_least(minimum: int) -> Callable[[str], int]:
     """An argparse type: an integer >= minimum."""
@@ -503,7 +508,7 @@ def _plan_text(plan: _Plan, label: str, max_calls: int | None, console: _Console
     lines = [console.clean(label)]
     if plan.changed is not None:
         lines.append(f"{len(plan.units)} of {plan.total_units} units touch the change")
-    lines.append(f"{len(plan.files)} files, {len(plan.units)} units to review")
+    lines.append(f"{len(plan.reviewed_files)} files, {len(plan.units)} units to review")
     lines.extend(console.clean(error) for error in plan.errors)
     for path in sorted(by_file):
         lines.append(f"  {console.clean(path)}")
@@ -517,7 +522,7 @@ def _plan_text(plan: _Plan, label: str, max_calls: int | None, console: _Console
 def _plan_dict(plan: _Plan, label: str, max_calls: int | None) -> dict[str, Any]:
     return {
         "target": label,
-        "files": sorted(plan.files),
+        "files": plan.reviewed_files,
         "units": [{"id": u.id, "file": u.file, "start_line": u.start_line, "end_line": u.end_line, "name": u.name}
                   for u in plan.units],
         "total_units": plan.total_units,
@@ -659,7 +664,7 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
         _emit(text, args.output, console)
         return EXIT_INCOMPLETE if plan.errors else EXIT_CLEAN
     assert model is not None
-    console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.files)} files with {model.name}")
+    console.progress(f"araxy: reviewing {len(plan.units)} units in {len(plan.reviewed_files)} files with {model.name}")
     trace: list[str] | None = [] if args.trace else None
     graph: dict[str, Any] | None = {} if getattr(args, "graph", None) else None
     result = _review(plan, args, model, Budget(args.max_calls, args.max_tokens), console, judge, trace, graph)
