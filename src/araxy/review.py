@@ -18,11 +18,12 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
 from .agents.base import StepAgent, _attr, defang, fence_context
 from .budget import Budget, BudgetExceeded
+from .diff import ChangedLines, mark_introduced
 from .evidence import verify_all
 from .llm import ChatModel, LLMError
 from .symbols import SymbolIndex
@@ -393,7 +394,10 @@ class ReviewSwarm:
       `min_confidence` and at least one quoted line is really in the files.
     - `judge`, when given, is the model for the checker; the spotter uses `model`.
     - One failing step loses that suspect or unit, never the review; BudgetExceeded stops new work.
-    - `max_findings` keeps only that many findings, the most severe and most certain first.
+    - `max_findings` keeps only that many findings: first those on lines the change touched (so
+      the limit never hides one from a PR gate), then the most severe and most certain.
+    - A finding's flow span is its whole unit: the change that breaks a line is often elsewhere
+      in the unit, a deleted check a few lines up.
     - Findings carry `category` (the kind of defect) and no CWE. Two findings at the same line of
       the same file are one; the more confident is kept.
     """
@@ -457,6 +461,12 @@ class ReviewSwarm:
             if key not in best or finding.confidence > best[key].confidence:
                 best[key] = finding
         kept = sorted(best.values(), key=lambda f: (SEVERITIES.index(f.severity) if f.severity in SEVERITIES else 99, -f.confidence, f.file, f.line))
+        if self.max_findings is not None and len(kept) > self.max_findings:
+            # Findings the change introduced go first, as the PR gate counts only those. Marked on
+            # copies: whether a finding is introduced is for the caller to set.
+            probe = [replace(f) for f in kept]
+            mark_introduced(probe, self._changed())
+            kept = [f for f, p in zip(kept, probe) if p.introduced_by_change] + [f for f, p in zip(kept, probe) if not p.introduced_by_change]
         if self.max_findings is not None:
             # A review that says twenty things is not read. Keep the most serious, most certain ones.
             stats["dropped_by_limit"] = max(0, len(kept) - self.max_findings)
@@ -467,6 +477,17 @@ class ReviewSwarm:
             errors=errors,
             budget_exhausted=any(o.budget_exhausted for o in outcomes),
         )
+
+    def _changed(self) -> ChangedLines:
+        """The lines the change touched, as `araxy pr` marks them: the added lines, and the lines
+        either side of a deletion that got no replacement."""
+        changed: ChangedLines = {}
+        for path in {*self.added, *self.removed}:
+            ranges = list(self.added.get(path, ()))
+            ranges += [(max(1, n - 1), n) for n, _ in self.removed.get(path, ())
+                       if not any(lo <= n <= hi for lo, hi in self.added.get(path, ()))]
+            changed[path] = ranges
+        return changed
 
     def _emit(self, kind: str, data: dict[str, Any]) -> None:
         if self._on_event is None:
@@ -563,9 +584,10 @@ class ReviewSwarm:
             fix=check.fix,
             evidence=list(kept),
             trace=[f"suspect: line {suspect.line}: {suspect.claim}"],
+            # The whole unit, so a change anywhere in it (a check deleted above the line) counts.
             flow_file=unit.file,
-            flow_line=suspect.line,
-            flow_end_line=suspect.line,
+            flow_line=unit.start_line,
+            flow_end_line=unit.end_line,
             category=suspect.kind,
         )
         part.findings.append(finding)

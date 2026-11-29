@@ -451,3 +451,200 @@ def test_mermaid_draws_confirmed_chains_and_neutralises_markup() -> None:
     assert drawn < len(out.graph["nodes"])  # the refuted chain and unused facts are left out
     assert len(to_mermaid(out.graph, confirmed_only=False).splitlines()) > len(text.splitlines())
     assert to_mermaid({}) == "flowchart BT\n"
+
+
+# ---------------------------------------------------------------- limits that must not cut silently
+
+
+def test_link_bounds_a_search_with_no_end_and_says_so() -> None:
+    import time
+
+    # One store every function reads and writes again: a path for every ordering of them.
+    put = flow("in", "x.py", "put", Point("external", "v", 1, "v"), Point("store", "session", 2, "set"))
+    loops = [flow(f"s{n}", "x.py", f"sync_{n}", Point("store", "session", 10 + n, "get"), Point("store", "session", 10 + n, "set"))
+             for n in range(30)]
+    cut: dict[str, int] = {}
+    started = time.monotonic()
+    assert link([put, *loops], cut=cut) == []
+    assert time.monotonic() - started < 10 and sum(cut.values()) >= 1
+    cut = {}
+    link([put, *loops], max_steps=50, cut=cut)
+    assert cut == {"steps": 1}
+
+
+def helper_with_sinks(count: int) -> list[Flow]:
+    entry = flow("h", "x.py", "handler", Point("external", "q", 1, "q"), Point("call", "helper", 2, "helper(q)", arg=0))
+    sinks = [flow(f"k{n}", "x.py", "helper", Point("param", "v", 5, "def helper(v):"), Point("sink", "os.system", 6 + n, "os.system"), ("v",))
+             for n in range(count)]
+    return [entry, *sinks]
+
+
+def test_link_says_when_a_source_reaches_more_dangerous_lines_than_it_argues() -> None:
+    cut: dict[str, int] = {}
+    assert len(link(helper_with_sinks(6), cut=cut)) == 6 and cut == {}
+    assert len(link(helper_with_sinks(7), cut=cut)) == 6 and cut == {"sources": 1}
+    cut = {}
+    assert len(link(helper_with_sinks(7), max_chains=3, cut=cut)) == 3 and cut == {"chains": 1}
+
+
+def test_link_keeps_each_distinct_path_to_one_dangerous_line() -> None:
+    checked = flow("a", "x.py", "handler", Point("external", "c", 1, "x = c"), Point("call", "checked_run", 2, "checked_run(x)", arg=0))
+    direct = flow("b", "x.py", "handler", Point("external", "c", 1, "x = c"), Point("call", "do", 3, "do(x)", arg=0))
+    guarded = Flow(id="g", unit_id="x.py", file="x.py", function="checked_run", params=("v",), start=Point("param", "v", 5, "def"),
+                   end=Point("call", "do", 7, "do(safe)", arg=0), guards=(Guard(6, "safe = escape(v)", "escaping"),), verified=True)
+    do = flow("d", "x.py", "do", Point("param", "cmd", 9, "def"), Point("sink", "os.system", 10, "os.system"), ("cmd",))
+    chains = link([checked, direct, guarded, do])
+    assert sorted(c.path for c in chains) == [("a", "g", "d"), ("b", "d")]
+    assert len({c.key for c in chains}) == 1
+
+
+def test_link_keeps_the_least_guarded_paths_to_one_pair() -> None:
+    def hop(n: int, guarded: bool) -> list[Flow]:
+        start = flow(f"e{n}", "x.py", "handler", Point("external", "c", 1, "x = c"), Point("call", f"mid{n}", 2, "m(x)", arg=0))
+        mid = Flow(id=f"m{n}", unit_id="x.py", file="x.py", function=f"mid{n}", params=("v",), start=Point("param", "v", 10 + n, "def"),
+                   end=Point("call", "do", 20 + n, "do(v)", arg=0), guards=(Guard(30 + n, "check", "validation"),) if guarded else (),
+                   verified=True)
+        return [start, mid]
+
+    do = flow("d", "x.py", "do", Point("param", "cmd", 50, "def"), Point("sink", "os.system", 51, "os.system"), ("cmd",))
+    flows = [f for n in range(4) for f in hop(n, n < 3)] + [do]  # three guarded decoys first, the bare path last
+    cut: dict[str, int] = {}
+    chains = link(flows, cut=cut)
+    assert len(chains) == 3 and ("e3", "m3", "d") in {c.path for c in chains} and cut == {"pairs": 1}
+
+
+APP = '''import os
+
+
+def handler(request):
+    x = request.args["c"]
+    checked_run(x)
+    do(x)
+
+
+def checked_run(v):
+    safe = escape(v)
+    do(safe)
+
+
+def do(cmd):
+    os.system("run " + cmd)
+'''
+
+
+def app_point(kind: str, name: str, needle: str, arg: int = -1) -> dict[str, Any]:
+    n, text = next((n, t) for n, t in enumerate(APP.splitlines(), 1) if needle in t)
+    out: dict[str, Any] = {"kind": kind, "name": name, "line": n, "quote": text.strip()}
+    if arg >= 0:
+        out["arg"] = arg
+    return out
+
+
+def app_scan(facts: dict[str, Any], text: str = APP) -> Any:
+    def model(system: str, user: str) -> str:
+        if system.startswith(FactAgent.SYSTEM):
+            return json.dumps(facts)
+        if system.startswith(DefenderAgent.SYSTEM):
+            if "safe = escape(v)" in user:
+                return json.dumps({"objections": [{"hop": 2, "line": 11, "quote": "safe = escape(v)", "kind": "escaping",
+                                                   "reason": "The command is escaped."}]})
+            return json.dumps({"objections": []})
+        if "safe = escape(v)" in user:
+            return json.dumps({"rulings": [{"n": 1, "effect": "blocks_attack", "why": "escaped"}], "broken_hop": 0,
+                               "missed_protection": None, "verdict": "protected", "confidence": 0.9})
+        return json.dumps({"rulings": [], "broken_hop": 0, "missed_protection": None, "verdict": "exploitable", "confidence": 0.9,
+                           "cwe": "CWE-78", "title": "Command injection", "attacker_input": "x", "impact": "y"})
+
+    files = {"app.py": text}
+    found = [u for path, t in files.items() for u in chunk_file(SourceFile(path, "python", t))]
+    return GraphSwarm(ScriptedModel(model), files=files).scan(found).result
+
+
+def test_a_guarded_path_does_not_hide_a_bare_one_to_the_same_line() -> None:
+    facts = {"functions": [
+        {"name": "handler", "params": ["request"], "flows": [
+            {"from": app_point("external", "c", 'request.args["c"]'), "to": app_point("call", "checked_run", "checked_run(x)", 0)},
+            {"from": app_point("external", "c", 'request.args["c"]'), "to": app_point("call", "do", "    do(x)", 0)}]},
+        {"name": "checked_run", "params": ["v"], "flows": [
+            {"from": app_point("param", "v", "def checked_run"), "to": app_point("call", "do", "do(safe)", 0),
+             "guards": [{"line": 11, "quote": "safe = escape(v)", "what": "escaping"}]}]},
+        {"name": "do", "params": ["cmd"], "flows": [
+            {"from": app_point("param", "cmd", "def do"), "to": app_point("sink", "os.system", "os.system")}]},
+    ]}
+    result = app_scan(facts)
+    assert result.stats["refuted"] == 1 and result.stats["confirmed"] == 1
+    (hit,) = result.findings
+    assert hit.line == 16 and result.errors == []
+
+
+def test_a_source_with_too_many_dangerous_lines_makes_the_scan_incomplete() -> None:
+    text = 'import os\n\n\ndef handler(request):\n    q = request.args["q"]\n    helper(q)\n\n\ndef helper(v):\n' + "".join(
+        f'    os.system("a{n} " + v)\n' for n in range(7))
+    rows = text.splitlines()
+    facts = {"functions": [
+        {"name": "handler", "params": ["request"], "flows": [
+            {"from": {"kind": "external", "name": "q", "line": 5, "quote": rows[4].strip()},
+             "to": {"kind": "call", "name": "helper", "arg": 0, "line": 6, "quote": rows[5].strip()}}]},
+        {"name": "helper", "params": ["v"], "flows": [
+            {"from": {"kind": "param", "name": "v", "line": 9, "quote": rows[8].strip()},
+             "to": {"kind": "sink", "name": "os.system", "line": 10 + n, "quote": rows[9 + n].strip()}} for n in range(7)]},
+    ]}
+    result = app_scan(facts, text)
+    assert len(result.findings) == 6 and result.stats["chains_cut"] == 1
+    assert any("more than 6 dangerous lines" in e for e in result.errors)
+
+
+def padded(count: int, *, line: int = 4, quote: str = "def save_note(text):") -> list[dict[str, Any]]:
+    return [{"from": {"kind": "param", "name": "text", "line": line, "quote": quote},
+             "to": {"kind": "return", "line": line, "quote": quote}} for _ in range(count)]
+
+
+def test_fact_agent_does_not_cut_a_long_reply_silently() -> None:
+    from araxy.graph import MAX_FLOWS_PER_UNIT, TooManyFlows
+
+    reply = {"functions": [{"name": "pad", "params": ["text"], "flows": padded(MAX_FLOWS_PER_UNIT + 1)},
+                           {"name": "late", "params": [], "flows": []}]}
+    names: set[str] = set()
+    with pytest.raises(TooManyFlows) as caught:
+        FactAgent(ScriptedModel([json.dumps(reply)])).run(fact_unit(), names=names)
+    assert len(caught.value.flows) == MAX_FLOWS_PER_UNIT and caught.value.dropped == 1
+    assert names == {"pad", "late"}  # every function is named, even past the limit
+
+
+def test_a_unit_with_too_many_flows_is_read_again_in_halves() -> None:
+    def model(system: str, user: str) -> str:
+        if system.startswith(FactAgent.SYSTEM) and 'file="store.py"' in user and 'lines="1-18"' in user:
+            data = facts_for("store.py")
+            data["functions"].insert(0, {"name": "save_note", "params": ["text"], "flows": padded(45)})
+            return json.dumps(data)
+        return Script()(system, user)
+
+    out = GraphSwarm(ScriptedModel(model), files=FILES).scan(units())
+    assert any(f.line == line("store.py", "report --name") for f in out.result.findings)
+    assert out.result.errors == [] and out.result.stats["flows_dropped"] == 0
+
+
+def test_flows_past_the_limit_of_a_unit_that_cannot_be_cut_are_an_error() -> None:
+    tiny = "def f(text):\n    return text\n"
+    reply = {"functions": [{"name": "f", "params": ["text"], "flows": padded(42, line=1, quote="def f(text):")}]}
+    out = GraphSwarm(ScriptedModel(lambda s, u: json.dumps(reply)), files={"t.py": tiny}).scan(
+        chunk_file(SourceFile("t.py", "python", tiny)))
+    assert out.result.stats["flows_dropped"] == 2 and out.result.stats["facts"] == 40
+    assert any("flows past the limit" in e for e in out.result.errors)
+
+
+def test_a_graph_finding_counts_a_change_inside_any_hop() -> None:
+    from araxy.diff import mark_introduced
+
+    route = flow("r", "x.py", "upload", Point("external", "name", 1, "name = form"), Point("call", "save", 2, "save(name)", arg=0))
+    save = Flow(id="s", unit_id="y.py", file="y.py", function="save", params=("name",), start=Point("param", "name", 10, "def save(name):"),
+                end=Point("sink", "open", 14, "open(path)"), guards=(Guard(12, "if '..' in name:", "path-check"),), verified=True)
+    ruling = {"cwe": "CWE-22", "title": "t", "objections": [], "impact": "", "attacker_input": "", "confidence": 0.9}
+    swarm = GraphSwarm(ScriptedModel([]), files={})
+    for changed in ({"y.py": [(10, 10)]}, {"y.py": [(12, 12)]}):
+        finding = swarm._finding(Chain((route, save)), ruling)
+        mark_introduced([finding], changed)
+        assert finding.introduced_by_change is True
+    finding = swarm._finding(Chain((route, save)), ruling)
+    mark_introduced([finding], {"y.py": [(20, 20)]})
+    assert finding.introduced_by_change is False

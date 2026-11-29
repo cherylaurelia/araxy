@@ -231,3 +231,49 @@ def test_only_the_strongest_findings_are_kept_when_a_limit_is_set() -> None:
     assert [f.line for f in limited.findings] == [4, 2] and limited.stats["dropped_by_limit"] == 1
     with pytest.raises(ValueError):
         ReviewSwarm(ScriptedModel(reply), files={}, added={}, max_findings=0)
+
+
+def confirm_at(lines: dict[str, tuple[int, str]]) -> Any:
+    """A spotter and checker that confirm one defect per file, at the given line and severity."""
+    def reply(system: str, user: str) -> str:
+        path = next(p for p in lines if f'file="{p}"' in user)
+        n, severity = lines[path]
+        if system.startswith(SpotterAgent.SYSTEM):
+            return json.dumps({"defects": [{"line": n, "kind": "crash", "claim": f"problem in {path}", "reason": "r"}], "needs": []})
+        quote = (CODE if path == "shop.py" else OTHER).splitlines()[n - 1].strip()
+        return json.dumps({"evidence": [{"line": n, "quote": quote}], "reasoning": "r", "status": "confirmed", "confidence": 0.9,
+                           "title": "t", "comment": "c", "severity": severity, "fix": "f"})
+    return reply
+
+
+OTHER = '''def ratio(a, b):
+    return a / b
+'''
+
+
+def test_a_review_finding_counts_a_change_elsewhere_in_its_unit() -> None:
+    from araxy.diff import mark_introduced
+
+    changed = {"shop.py": [(8, 8)]}  # the change is above the line it breaks
+    swarm = ReviewSwarm(ScriptedModel(confirm_at({"shop.py": (9, "high")})), files={"shop.py": CODE}, added=changed)
+    (found,) = swarm.scan([unit()]).findings
+    mark_introduced([found], changed)
+    assert found.line == 9 and found.introduced_by_change is True
+
+
+def test_the_comment_limit_never_hides_a_finding_the_change_introduced() -> None:
+    from araxy.diff import mark_introduced
+
+    changed = {"shop.py": [(9, 9)]}
+    (other,) = chunk_file(SourceFile("calc.py", "python", OTHER))
+    model = ScriptedModel(confirm_at({"shop.py": (9, "medium"), "calc.py": (2, "critical")}))
+    result = ReviewSwarm(model, files={"shop.py": CODE, "calc.py": OTHER}, added=changed, max_findings=1).scan([unit(), other])
+    (kept,) = result.findings
+    assert kept.file == "shop.py" and kept.introduced_by_change is None and result.stats["dropped_by_limit"] == 1
+    mark_introduced([kept], changed)
+    assert kept.introduced_by_change is True
+
+
+def test_a_deletion_counts_as_a_change_when_ranking_for_the_limit() -> None:
+    swarm = ReviewSwarm(ScriptedModel([]), files={}, added={"a.py": [(3, 3)]}, removed={"a.py": [(3, "x"), (8, "y")]})
+    assert swarm._changed() == {"a.py": [(3, 3), (7, 8)]}  # line 3 was replaced; line 8 lost its neighbour above

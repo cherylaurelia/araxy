@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -49,8 +50,11 @@ PROTECTIONS = (
     "bounds-check", "safe-api", "not-outside-input", "not-dangerous", "wrong-hop",
 )
 MAX_HOPS = 8
-MAX_CHAINS_PER_SOURCE = 6
+MAX_CHAINS_PER_SOURCE = 6  # distinct dangerous lines argued per source
+MAX_PATHS_PER_PAIR = 3  # distinct paths argued per (source line, dangerous line)
 MAX_CHAINS = 400
+MAX_STEPS = 200_000  # paths put on the search frontier, over the whole search
+MAX_FRONTIER = 20_000  # open paths for one source
 _TEXT = 300
 _NAME = re.compile(r"[A-Za-z_$][\w$]*")
 
@@ -139,6 +143,16 @@ def _end_words(p: Point) -> str:
         "return": "the return value",
         "store": f"the store {p.name}",
     }.get(p.kind, p.name)
+
+
+class TooManyFlows(Exception):
+    """A fact reply with more flows than MAX_FLOWS_PER_UNIT. `flows` holds the first ones,
+    `dropped` counts the rest; the caller reads the unit again in halves or records the loss."""
+
+    def __init__(self, flows: list[Flow], dropped: int):
+        super().__init__(f"{dropped} flows past the limit of {MAX_FLOWS_PER_UNIT} per unit were not read")
+        self.flows = flows
+        self.dropped = dropped
 
 
 class FactAgent(StepAgent):
@@ -290,7 +304,8 @@ Reply:
         """Ask once. Keep flows whose two ends are inside the unit and of a known kind; ids are
         "<unit id>#<n>", numbered from `first_id`. `verified` is left False: the swarm checks
         quotes against the files. `hint`, when given, is a correction from the orchestrator (see
-        GraphSwarm._repair). `names`, when given, collects every function the reply names."""
+        GraphSwarm._repair). `names`, when given, collects every function the reply names.
+        Raises TooManyFlows, after filling `names`, when more than MAX_FLOWS_PER_UNIT are kept."""
         parts = ["Record where data comes from and where it goes in each function below. Reply with the JSON object only."]
         if hint:
             parts.append(hint)
@@ -321,8 +336,8 @@ Reply:
                     Flow(id=f"{unit.id}#{len(flows) + first_id}", unit_id=unit.id, file=unit.file, function=name, params=params,
                          start=start, end=end, guards=guards)
                 )
-                if len(flows) == MAX_FLOWS_PER_UNIT:
-                    return flows
+        if len(flows) > MAX_FLOWS_PER_UNIT:
+            raise TooManyFlows(flows[:MAX_FLOWS_PER_UNIT], len(flows) - MAX_FLOWS_PER_UNIT)
         return flows
 
     @staticmethod
@@ -356,18 +371,35 @@ class Chain:
 
     @property
     def key(self) -> tuple[str, int, str, int]:
+        """The (source line, dangerous line) pair; several paths can share it."""
         return (self.source.file, self.source.start.line, self.sink.file, self.sink.end.line)
 
+    @property
+    def path(self) -> tuple[str, ...]:
+        return tuple(flow.id for flow in self.flows)
 
-def link(flows: Sequence[Flow], *, max_hops: int = MAX_HOPS, max_chains: int = MAX_CHAINS) -> list[Chain]:
+
+def link(
+    flows: Sequence[Flow],
+    *,
+    max_hops: int = MAX_HOPS,
+    max_chains: int = MAX_CHAINS,
+    max_steps: int = MAX_STEPS,
+    cut: dict[str, int] | None = None,
+) -> list[Chain]:
     """Chain flows from every unit into paths from outside input to a dangerous operation.
 
     Plain graph search, no model. A flow that ends in a call continues with the flows of the
     called function that start at the matching parameter; one that ends in a return continues
     where a caller uses that function's result; one that ends in a store continues wherever that
     store is read. Functions are matched by their last name (a.b.find -> find), preferring the
-    same file. Paths never revisit a flow and stop at `max_hops`; the shortest path to each
-    (source, sink) pair is kept, at most MAX_CHAINS_PER_SOURCE per source and `max_chains` in all.
+    same file. Paths never revisit a flow and stop at `max_hops`.
+
+    Each source gets at most MAX_CHAINS_PER_SOURCE distinct dangerous lines, each (source line,
+    dangerous line) pair at most MAX_PATHS_PER_PAIR distinct paths (the least guarded ones), and
+    the search at most `max_chains` chains and `max_steps` steps in all. `cut`, when given,
+    counts every time one of those limits left something out (see cut_errors), so a cut search
+    is never taken for a complete one.
 
     Paths that start at outside input come first. Then, for every function that no recorded fact
     calls (a handler a framework invokes, a command reached through a table), paths from its
@@ -410,37 +442,97 @@ def link(flows: Sequence[Flow], *, max_hops: int = MAX_HOPS, max_chains: int = M
         return []
 
     called = {_last_name(flow.end.name) for flow in flows if flow.end.kind == "call"}
-    chains: dict[tuple[str, int, str, int], Chain] = {}
+    chains: dict[tuple[int, ...], Chain] = {}  # by the path's flows
+    pairs: dict[tuple[str, int, str, int], list[Chain]] = {}
     reached: set[tuple[str, int]] = set()  # sinks some verified path already reaches
+    nexts: dict[int, list[Flow]] = {}
+    cuts = cut if cut is not None else {}
+    steps = 0
 
-    def explore(source: Flow, assumed: bool) -> None:
-        found = 0
+    def note(kind: str) -> None:
+        cuts[kind] = cuts.get(kind, 0) + 1
+
+    def guards(chain: Chain) -> int:
+        return sum(len(f.guards) for f in chain.flows)
+
+    def explore(source: Flow, assumed: bool) -> bool:
+        """False when a limit on the whole search stopped it."""
+        nonlocal steps
+        sinks: set[tuple[str, int]] = set()  # dangerous lines this source reaches
         # breadth-first, so the first path to a sink is a shortest one
-        frontier: list[tuple[Flow, ...]] = [(source,)]
-        while frontier and found < MAX_CHAINS_PER_SOURCE and len(chains) < max_chains:
-            path = frontier.pop(0)
+        frontier: deque[tuple[Flow, ...]] = deque([(source,)])
+        crowded = False
+        while frontier:
+            path = frontier.popleft()
             last = path[-1]
             if last.end.kind == "sink":
-                chain = Chain(path, assumed=assumed)
                 spot = (last.file, last.end.line)
-                if chain.key not in chains and not (assumed and spot in reached):
-                    chains[chain.key] = chain
-                    reached.add(spot)
-                    found += 1
+                if assumed and spot in reached:
+                    continue
+                if spot not in sinks and len(sinks) == MAX_CHAINS_PER_SOURCE:
+                    note("sources")  # one more dangerous line than the limit: the rest is not argued
+                    return True
+                chain = Chain(path, assumed=assumed)
+                kept = pairs.setdefault(chain.key, [])
+                if len(kept) == MAX_PATHS_PER_PAIR:
+                    # Keep the least guarded paths: a guarded decoy must not crowd out a bare one.
+                    note("pairs")
+                    worst = max(kept, key=guards)
+                    if guards(chain) < guards(worst):
+                        kept.remove(worst)
+                        del chains[tuple(map(id, worst.flows))]
+                        kept.append(chain)
+                        chains[tuple(map(id, path))] = chain
+                    continue
+                if len(chains) >= max_chains:
+                    note("chains")
+                    return False
+                kept.append(chain)
+                chains[tuple(map(id, path))] = chain
+                sinks.add(spot)
+                reached.add(spot)
                 continue
             if len(path) >= max_hops:
                 continue
-            for nxt in successors(last):
-                if nxt not in path:
-                    frontier.append((*path, nxt))
+            if id(last) not in nexts:
+                nexts[id(last)] = successors(last)
+            for nxt in nexts[id(last)]:
+                if any(nxt is f for f in path):
+                    continue
+                if steps >= max_steps:
+                    note("steps")
+                    return False
+                if len(frontier) >= MAX_FRONTIER:
+                    crowded = True
+                    break
+                steps += 1
+                frontier.append((*path, nxt))
+        if crowded:
+            note("frontier")
+        return True
 
-    for source in flows:
-        if source.start.kind == "external":
-            explore(source, assumed=False)
-    for source in flows:
-        if source.start.kind == "param" and _last_name(source.function) not in called:
-            explore(source, assumed=True)
+    sources = [(f, False) for f in flows if f.start.kind == "external"]
+    sources += [(f, True) for f in flows if f.start.kind == "param" and _last_name(f.function) not in called]
+    for source, assumed in sources:
+        if not explore(source, assumed):
+            break
     return list(chains.values())
+
+
+def cut_errors(cut: Mapping[str, int]) -> list[str]:
+    """What the limits of `link` left out, one line per limit, for a scan's errors."""
+    text = {
+        "sources": f"a source reached more than {MAX_CHAINS_PER_SOURCE} dangerous lines; only {MAX_CHAINS_PER_SOURCE} were argued",
+        "pairs": f"more than {MAX_PATHS_PER_PAIR} paths joined one source line to one dangerous line; the most guarded were not argued",
+        "frontier": f"a source had more than {MAX_FRONTIER} open paths; the rest were not followed",
+        "steps": "the search hit its limit on steps; later paths and sources were not followed",
+        "chains": "the search hit its limit on chains; later sources were not followed",
+    }
+    return [
+        f"claim graph: {text[kind]}" + (f" ({count} times)" if count > 1 else "")
+        for kind, count in cut.items()
+        if count and kind in text
+    ]
 
 
 _CALLED = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
@@ -792,7 +884,10 @@ _SEVERITY_BY_CWE = {
     "CWE-22": "high", "CWE-918": "high", "CWE-611": "high", "CWE-787": "high", "CWE-134": "high",
     "CWE-79": "medium", "CWE-601": "medium",
 }
-_COUNTERS = ("facts", "verified_facts", "repaired_units", "chains", "objections", "bypassed", "confirmed", "refuted", "uncertain")
+_COUNTERS = (
+    "facts", "verified_facts", "repaired_units", "flows_dropped", "chains", "chains_cut", "objections", "bypassed",
+    "confirmed", "refuted", "uncertain",
+)
 
 
 class _Limited:
@@ -876,6 +971,20 @@ class GraphSwarm:
             except BudgetExceeded:
                 exhausted = True
                 return []
+            except TooManyFlows as exc:
+                # More flows than one reply may keep: read each half, or keep the first ones and say so.
+                halves = _halves(unit) if depth < 2 else []
+                with lock:
+                    named.update(local)
+                    if halves:
+                        by_id.update({half.id: half for half in halves})
+                    else:
+                        errors.append(f"{unit.id}: {exc}")
+                        counts["flows_dropped"] += exc.dropped
+                if halves:
+                    return [flow for half in halves for flow in read(half, depth + 1)]
+                self._emit("error", {"unit_id": unit.id, "message": f"{unit.id}: {exc}"})
+                return [self._verify(flow) for flow in exc.flows]
             except LLMError as exc:
                 halves = _halves(unit) if depth < 2 else []
                 if not halves:
@@ -916,6 +1025,12 @@ class GraphSwarm:
                 except BudgetExceeded:
                     exhausted = True
                     return []
+                except TooManyFlows as exc:
+                    # Not split again: the hint is about the whole unit. Keep the first flows and say so.
+                    more = exc.flows
+                    with lock:
+                        errors.append(f"{unit.id}: second reading: {exc}")
+                        counts["flows_dropped"] += exc.dropped
                 except (LLMError, Exception):  # noqa: BLE001 - a failed repair leaves the first reading in place
                     return []
                 extra = [self._verify(flow) for flow in more]
@@ -935,8 +1050,13 @@ class GraphSwarm:
         counts["facts"] = len(flows)
         solid = [flow for flow in flows if flow.verified]
         counts["verified_facts"] = len(solid)
-        chains = link(solid)
+        cut: dict[str, int] = {}
+        chains = link(solid, cut=cut)
         counts["chains"] = len(chains)
+        counts["chains_cut"] = sum(cut.values())
+        for error in cut_errors(cut):  # a search cut short is not a complete review
+            errors.append(error)
+            self._emit("error", {"unit_id": "", "message": error})
 
         def argue(chain: Chain) -> tuple[Chain, dict[str, Any] | None, str]:
             nonlocal exhausted
@@ -1019,7 +1139,9 @@ class GraphSwarm:
             nodes.append({"id": f"{cid}-outcome", "kind": "outcome", "status": "confirmed", "file": finding.file,
                           "line": finding.line, "text": finding.title})
             edges.append({"from": cid, "to": f"{cid}-outcome"})
-            findings[chain.key] = finding
+            # Several paths can join one source line to one dangerous line: one confirmed is enough.
+            if chain.key not in findings or finding.confidence > findings[chain.key].confidence:
+                findings[chain.key] = finding
             self._emit("finding", {"unit_id": chain.sink.unit_id, "finding": finding, "title": finding.title})
 
         after = self.budget.summary()
@@ -1111,11 +1233,13 @@ class GraphSwarm:
         sink, source = chain.sink, chain.source
         cwe = ruling["cwe"]
         title = ruling["title"] or f"{sink.end.name} reached by {source.start.name}"
-        evidence = [Evidence(file=source.file, line=source.start.line, quote=source.start.quote)]
+        # Every hop's start, guards and end, so a change inside any hop marks the finding introduced.
+        evidence: list[Evidence] = []
         for flow in chain.flows:
-            item = Evidence(file=flow.file, line=flow.end.line, quote=flow.end.quote)
-            if (item.file, item.line) not in {(e.file, e.line) for e in evidence}:
-                evidence.append(item)
+            points = [(flow.start.line, flow.start.quote), *((g.line, g.quote) for g in flow.guards), (flow.end.line, flow.end.quote)]
+            for at, quote in points:
+                if (flow.file, at) not in {(e.file, e.line) for e in evidence}:
+                    evidence.append(Evidence(file=flow.file, line=at, quote=quote))
         trace = [f"entry: {source.function} line {source.start.line}: {source.start.name}"]
         trace += [f"hop {n}: {flow.describe()}" for n, flow in enumerate(chain.flows, 1)]
         for o in ruling["objections"]:
