@@ -584,6 +584,15 @@ def _check_output_path(option: str, path: str | None, reviewed: str | Path) -> N
             raise _UsageError(f"{option} {path}: {current} is a symbolic link inside the reviewed tree; write the report elsewhere")
 
 
+def _check_output_dir(option: str, path: str | None) -> None:
+    """Refuse an output path whose directory is missing or not writable, before any model call is spent."""
+    if not path:
+        return
+    parent = Path(path).parent
+    if not (parent.is_dir() and os.access(parent, os.W_OK | os.X_OK)):
+        raise _UsageError(f"{option} {path}: {parent} is not a writable directory")
+
+
 def _write_file(path: str, data: bytes) -> None:
     """Write `data` to `path` without following a symlink there and without leaving half a file.
 
@@ -639,6 +648,7 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
         model = _load_model(args, os.environ)
         judge = _load_judge(args, os.environ)
     for option, value in (("--output", args.output), ("--trace", args.trace), ("--graph", getattr(args, "graph", None))):
+        _check_output_dir(option, value)
         _check_output_path(option, value, args.path)
     plan = _plan(args.path, args, base, head)
     if args.dry_run:
@@ -684,6 +694,7 @@ def _run_bench(args: argparse.Namespace, model: ChatModel | None, console: _Cons
         cases = load_cases(args.cases)
     except (ValueError, OSError) as exc:
         raise _UsageError(f"araxy bench: cannot load {args.cases}: {exc}") from None
+    _check_output_dir("--output", args.output)
     if args.dry_run:
         plans = [(case, _plan(case.repo, args, case.base, case.head)) for case in cases]
         if args.format == "json":
