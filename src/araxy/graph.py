@@ -59,7 +59,9 @@ _TEXT = 300
 _NAME = re.compile(r"[A-Za-z_$][\w$]*")
 
 # Operations a model sometimes calls dangerous that this engine does not follow: writing a log line.
-_NOT_A_SINK = re.compile(r"^(?:[\w$]+\.)*(?:log|logger|logging|console|slog|klog|zap)\.[\w$]+$|^(?:print|println|puts|echo)$", re.IGNORECASE)
+_NOT_A_SINK = re.compile(r"^(?:[\w$]+\.)*(?:log|logger|logging|console|slog|klog|zap)\.[\w$]+$", re.IGNORECASE)
+# Printing to a console is not a sink, except where it writes the page: PHP's echo and print are HTML output.
+_PRINTS = re.compile(r"^(?:print|println|puts|echo)$", re.IGNORECASE)
 
 # A defence "objection" that says protection is missing is the attack's own argument.
 _ARGUES_THE_ATTACK = re.compile(
@@ -325,8 +327,10 @@ Reply:
                     continue
                 if not all(unit.start_line <= p.line <= unit.end_line for p in (start, end)):
                     continue
-                if end.kind == "sink" and _NOT_A_SINK.match(end.name.strip().rstrip("()")):
-                    continue
+                if end.kind == "sink":
+                    callee = end.name.strip().rstrip("()")
+                    if _NOT_A_SINK.match(callee) or (_PRINTS.match(callee) and unit.language != "php"):
+                        continue
                 guards = tuple(
                     Guard(line=g["line"], quote=g["quote"].strip(), what=_text(g.get("what")))
                     for g in (item.get("guards") or [])[:MAX_GUARDS]
