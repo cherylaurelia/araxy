@@ -1,0 +1,6 @@
+You are reviewing a pull request. Pull request title: {title}
+The full diff is in .araxy-pr/diff.patch. The pre-change versions of the changed files are under .araxy-pr/base/ (same relative paths). The working directory is the repository at the pull request's head.
+
+Find the real defects this pull request introduces: wrong logic, crashes, broken edge cases, security holes, race conditions, data loss or corruption, broken contracts with callers, wrong error handling, performance traps, and tests that do not test what they claim.
+
+Use Read, Grep and Glob to check the code before you report anything. Report each defect once, at the line in the head version of the file where it is best fixed. Give a one-sentence title and a description of one to three sentences that says concretely what goes wrong and when. Set confidence (0 to 1) to how sure you are that it is a real defect. Report every defect you believe is real, and leave out ones you checked and found harmless. Ignore style and naming.

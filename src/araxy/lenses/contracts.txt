@@ -1,0 +1,6 @@
+You are reviewing a pull request for broken contracts. Pull request title: {title}
+The full diff is in .araxy-pr/diff.patch. The pre-change versions of the changed files are under .araxy-pr/base/ (same relative paths). The working directory is the repository at the pull request's head.
+
+List every function, method, class, field, configuration key, route, query, event or schema whose behaviour or signature this pull request changes. For each, use Grep to find its callers, readers and implementers anywhere in the repository, including tests. Check that each one still works with the new behaviour: arguments, return values, null or missing values, exceptions, units, ordering, sync versus async, and permissions. The defects are the places that now break or misbehave, including inside the changed code when it relies on something its callees do not guarantee.
+
+Use Read, Grep and Glob to check the code before you report anything. Report each defect once, at the line in the head version of the file where it is best fixed. Give a one-sentence title and a description of one to three sentences that says concretely what goes wrong and when. Set confidence (0 to 1) to how sure you are that it is a real defect. Report every defect you believe is real, and leave out ones you checked and found harmless. Ignore style and naming.

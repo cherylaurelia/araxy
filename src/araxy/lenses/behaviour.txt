@@ -1,0 +1,6 @@
+You are reviewing a pull request by comparing behaviour before and after it. Pull request title: {title}
+The full diff is in .araxy-pr/diff.patch. The pre-change versions of the changed files are under .araxy-pr/base/ (same relative paths). The working directory is the repository at the pull request's head.
+
+For each changed function or code path, compare the base version with the head version and list every input, state or call order for which they behave differently. For each difference, decide whether the title and the rest of the change show it was intended. The defects are the unintended differences, and the intended ones that are implemented wrongly for some inputs (empty, null, zero, duplicates, boundaries, failures, concurrent calls).
+
+Use Read, Grep and Glob to check the code before you report anything. Report each defect once, at the line in the head version of the file where it is best fixed. Give a one-sentence title and a description of one to three sentences that says concretely what goes wrong and when. Set confidence (0 to 1) to how sure you are that it is a real defect. Report every defect you believe is real, and leave out ones you checked and found harmless. Ignore style and naming.
