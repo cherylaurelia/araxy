@@ -1,7 +1,7 @@
 # Code Review Bench harness
 
 The scripts behind the agent review's result in the main README
-([Agent review](../../README.md#agent-review---engine-agents)): F1 58.9 / F2 63.1 on 29 held-out
+([PR bug review](../../README.md#pr-bug-review-araxy-pr---engine-agents)): F1 58.9 / F2 63.1 on 29 held-out
 pull requests of [Martian's Code Review Bench](https://github.com/withmartian/code-review-benchmark)
 (offline benchmark, `core` profile, Claude Opus 4.5 as the judge).
 
