@@ -1,0 +1,372 @@
+{
+ "findings": [
+  {
+   "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+   "line": 14,
+   "title": "totalPages is off by one when user_count is an exact multiple of limit",
+   "description": "`Math.floor(user_count / limit) + 1` yields 2 pages for 50 members with limit 50 (3 for 100, and so on). `showingLast` is then false on the real last page, so \"next\" moves the offset to user_count and shows an empty page labelled e.g. 2/2; it should be Math.ceil(user_count / limit).",
+   "severity": "medium",
+   "confidence": 0.85,
+   "source": "fresh-mythos",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 14,
+     "title": "totalPages is off by one when user_count is an exact multiple of limit",
+     "description": "`Math.floor(user_count / limit) + 1` yields 2 pages for 50 members with limit 50 (3 for 100, and so on). `showingLast` is then false on the real last page, so \"next\" moves the offset to user_count and shows an empty page labelled e.g. 2/2; it should be Math.ceil(user_count / limit).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "The page count is off by one when user_count is an exact multiple of limit.",
+     "description": "totalPages uses Math.floor(user_count / limit) + 1, so a group with 50 members and limit 50 shows \"1/2\", and 100 members shows \"x/3\". Clicking next then sets offset to user_count and loads an empty page. It should use Math.ceil(user_count / limit).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "totalPages gives one page too many when user_count is an exact multiple of limit.",
+     "description": "`Math.floor(user_count / limit) + 1` returns 2 for 50 members with limit 50, or 3 for 100. As a result `showingLast` is false on the real last page, and clicking next sets offset = user_count, which loads an empty member list. It should use Math.ceil(user_count / limit).",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "totalPages is off by one when user_count is an exact multiple of limit.",
+     "description": "`Math.floor(user_count / limit) + 1` gives 2 pages for 50 members at limit 50 (and 1 extra page for any exact multiple). So 'next' stays enabled and goes to an empty page with offset == user_count. It should be `Math.ceil(user_count / limit)`.",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "totalPages is one too high when user_count is an exact multiple of limit.",
+     "description": "`Math.floor(user_count / limit) + 1` gives 3 pages for 100 members at 50 per page, and 2 pages for exactly 50 members. So `showingLast` is false on the real last page, and clicking next moves to offset == user_count and shows an empty page. It should be `Math.ceil(user_count / limit)`.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "totalPages is off by one when user_count is an exact multiple of limit.",
+     "description": "`Math.floor(user_count / limit) + 1` gives 2 pages for 50 members with limit 50 (and 3 for 100). So `showingLast` is false on the real last page, and clicking next loads an empty page at offset 50. It should be `Math.ceil(user_count / limit)`.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/javascripts/admin/controllers/admin-group.js.es6",
+     "line": 19,
+     "title": "totalPages is off by one when user_count is an exact multiple of limit.",
+     "description": "`Math.floor(user_count / limit) + 1` gives 2 pages for 50 members with limit 50, and 3 for 100. In that case `showingLast` is false on the real last page, and clicking next loads an empty page (offset == user_count). This should be `Math.ceil(user_count / limit)`.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5666666666666667,
+   "p": 0.7662
+  },
+  {
+   "file": "app/controllers/admin/groups_controller.rb",
+   "line": 624,
+   "title": "Adding a username that is already a member raises a unique-index error (500) instead of being ignored.",
+   "description": "`group.add(user)` pushes onto `users` for a saved group, which inserts a GroupUser right away. The unique index on (group_id, user_id) then raises ActiveRecord::RecordNotUnique when the user is already in the group, so the request fails partway, after earlier usernames were already added. The old `usernames=` path only added users that were missing, so this is new breakage for the admin UI.",
+   "severity": "medium",
+   "confidence": 0.8,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 624,
+     "title": "Adding a username that is already a member raises a unique-index error (500) instead of being ignored.",
+     "description": "`group.add(user)` pushes onto `users` for a saved group, which inserts a GroupUser right away. The unique index on (group_id, user_id) then raises ActiveRecord::RecordNotUnique when the user is already in the group, so the request fails partway, after earlier usernames were already added. The old `usernames=` path only added users that were missing, so this is new breakage for the admin UI.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 624,
+     "title": "Adding a username that is already a member causes a 500 error.",
+     "description": "add_members calls group.add(user) (users.push) for every username without checking membership first. The unique index on group_users(group_id, user_id) then raises ActiveRecord::RecordNotUnique. The client never clears the selector after adding, so clicking Add a second time reliably triggers this.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 72,
+     "title": "add_members raises a unique-constraint error when a username is already a member",
+     "description": "`group.add(user)` does `users.push(user)` with no membership check, and group_users has a UNIQUE index on (group_id, user_id). Submitting a username that is already in the group (or the same username twice) raises ActiveRecord::RecordNotUnique and returns a 500, after earlier usernames in the list have already been inserted.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 624,
+     "title": "add_members fails with a 500 error when a listed username is already in the group.",
+     "description": "`group.add(user)` pushes a new GroupUser with no membership check, so the unique index on (group_id, user_id) raises RecordNotUnique for an existing member. Any users earlier in the list are already saved, so the add is partly applied. The old admin UI went through `usernames=`, which only added new members.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 625,
+     "title": "add_members raises a 500 when a listed username is already in the group.",
+     "description": "`group.add(user)` calls `users.push`, which inserts a GroupUser row straight away. The unique index on (group_id, user_id) then raises ActiveRecord::RecordNotUnique whenever an entered username already belongs to the group. The old `usernames=` path diffed against the current members and skipped existing ones.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 624,
+     "title": "add_members raises a 500 when a username is already a member of the group.",
+     "description": "`group.add(user)` calls `users.push`, which inserts a GroupUser right away. There is a unique index on (group_id, user_id), so adding an existing member raises ActiveRecord::RecordNotUnique and the request fails with a 500. The old `usernames=` path only inserted users that were not already members. The new UI makes this easy to hit: the selector is not cleared after adding, so clicking Add twice sends the same names again.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 623,
+     "title": "add_members fails with a 500 when a username already belongs to the group.",
+     "description": "`group.add(user)` does `users.push(user)` on a saved group, so the GroupUser row is inserted straight away. The unique index on (group_id, user_id) then raises ActiveRecord::RecordNotUnique for an existing member. This is easy to hit because the admin UI does not clear the selector after adding, so clicking Add twice sends the same usernames again.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4166666666666667,
+   "p": 0.5423
+  },
+  {
+   "file": "app/assets/javascripts/discourse/routes/group-members.js.es6",
+   "line": 11,
+   "title": "The public group members page now shows only the first 50 members and offers no way to see the rest.",
+   "description": "`findMembers` now always sends the default limit of 50, and the server applies that limit to every group, not just automatic ones as before. The public `group/members` template has no pagination controls, so any group with more than 50 members is silently cut off there, while before all members of a non-automatic group were listed.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/javascripts/discourse/routes/group-members.js.es6",
+     "line": 11,
+     "title": "The public group members page now shows only the first 50 members and offers no way to see the rest.",
+     "description": "`findMembers` now always sends the default limit of 50, and the server applies that limit to every group, not just automatic ones as before. The public `group/members` template has no pagination controls, so any group with more than 50 members is silently cut off there, while before all members of a non-automatic group were listed.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/routes/group-members.js.es6",
+     "line": 11,
+     "title": "The public group members page now shows only the first 50 members, with no way to see the rest.",
+     "description": "For non-automatic groups, the members endpoint used to return everyone. It now defaults to limit 50, and the public members template has no pagination controls, so members beyond the first 50 can't be reached.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 22,
+     "title": "Public members endpoint now truncates to 50 with no paging on the public page, and limit/offset are unvalidated",
+     "description": "Every group is now limited to 50 members by default (previously non-automatic groups returned all, automatic 200), but the public group members route/template calls findMembers once with no pagination controls, so groups with more than 50 members silently show only the first 50. In addition, `limit` and `offset` are taken straight from params with no bounds: a negative value causes a PostgreSQL error (500) and a huge limit lets any visitor dump and serialize the full membership of large groups such as trust_level_0.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "The public group members page now shows at most 50 members and offers no way to see the rest.",
+     "description": "The members endpoint now pages every group with a default limit of 50, where before non-automatic groups returned all members. The public group/members template and route have no pagination controls, so groups with more than 50 members show only the first 50 alphabetically.",
+     "severity": "medium",
+     "confidence": 0.65,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/routes/group-members.js.es6",
+     "line": 11,
+     "title": "The public group members page now shows only the first 50 members, with no way to see the rest.",
+     "description": "`GroupsController#members` now applies a default limit of 50 to all groups; before, non-automatic groups returned every member. The public `group/members.hbs` template iterates `members` but has no next/previous controls, so members after the first 50 can't be reached.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "The public group members page now shows only the first 50 members and has no way to page further.",
+     "description": "`members` now always applies a default limit of 50, where before it returned every member of non-automatic groups. The public `group/members.hbs` template and `group-members` route never ask for more pages. Any group with more than 50 members shows an incomplete list on /groups/:name/members.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "Public group members page now shows only the first 50 members, with no pagination.",
+     "description": "The members endpoint now defaults to limit 50 for every group (before, non-automatic groups returned all members). The public group-members route calls `findMembers()` once, and its template has no next/previous controls, so members after the 50th can no longer be seen there.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.4577
+  },
+  {
+   "file": "app/controllers/groups_controller.rb",
+   "line": 687,
+   "title": "limit and offset from the request are not validated, so negative values cause a server error and huge limits are allowed.",
+   "description": "Any client can send `offset=-1` or `limit=-5`, which is passed straight into SQL OFFSET/LIMIT; PostgreSQL rejects negative values, so the request fails with a 500. Any user who can see the group can also set an unbounded limit and fetch every member in one request.",
+   "severity": "low",
+   "confidence": 0.5,
+   "source": "fresh-behaviour",
+   "support": 5,
+   "members": [
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 687,
+     "title": "limit and offset from the request are not validated, so negative values cause a server error and huge limits are allowed.",
+     "description": "Any client can send `offset=-1` or `limit=-5`, which is passed straight into SQL OFFSET/LIMIT; PostgreSQL rejects negative values, so the request fails with a 500. Any user who can see the group can also set an unbounded limit and fetch every member in one request.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "The limit and offset parameters are not validated.",
+     "description": "A negative limit or offset, such as `limit=-1`, goes straight into SQL. PostgreSQL rejects it (\"LIMIT must not be negative\") and the request returns a 500. There is also no upper bound on limit. A limit of 0 returns meta.limit 0, and the client then divides by it when computing pages.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 687,
+     "title": "limit and offset are not validated, so a negative offset or limit causes a server error.",
+     "description": "`params[:offset].to_i` and `params[:limit].to_i` go straight into `.limit/.offset`. A negative value makes PostgreSQL raise 'OFFSET/LIMIT must not be negative' (500). There is also no upper bound on limit on this publicly reachable endpoint.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "The public members endpoint accepts any limit and offset without bounds.",
+     "description": "`limit` and `offset` come straight from params with no maximum and no check for negative values. Any visitor who can see the group can send a huge `limit` and load and serialize every member in one request, which the old code capped at 200 for large automatic groups. A negative value makes Postgres reject the LIMIT/OFFSET and returns a 500.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/controllers/groups_controller.rb",
+     "line": 686,
+     "title": "The client-supplied limit has no upper bound.",
+     "description": "`limit = (params[:limit] || 50).to_i` accepts any value, so any visitor can request a huge page (e.g. limit=1000000 on the trust_level_0 group) and make the server serialize every user. Negative or zero values are also passed straight to SQL.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.3708
+  },
+  {
+   "file": "app/controllers/admin/groups_controller.rb",
+   "line": 649,
+   "title": "remove_member does not clear the removed user's primary_group_id.",
+   "description": "The old path removed members through `usernames=` and `destroy_deletions`, which also set `primary_group_id = NULL` for users whose primary group was this one. `group.users.delete(user_id)` skips that, so a removed user keeps this group as their primary group (title/flair) even though they are no longer a member.",
+   "severity": "medium",
+   "confidence": 0.75,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "remove_member does not clear the removed user's primary_group_id.",
+     "description": "The old path removed members through `usernames=` and `destroy_deletions`, which also set `primary_group_id = NULL` for users whose primary group was this one. `group.users.delete(user_id)` skips that, so a removed user keeps this group as their primary group (title/flair) even though they are no longer a member.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "Removing a member does not clear the user's primary_group_id.",
+     "description": "The old membership path (`usernames=` with destroy_deletions) set primary_group_id to NULL when a user was removed from their primary group. The new remove_member endpoint skips this, so a removed user keeps the group as their primary group and still shows its flair.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "remove_member doesn't clear the removed user's primary_group_id.",
+     "description": "`group.users.delete(user_id)` deletes the join row directly. Unlike the old `usernames=`/`destroy_deletions` path, it doesn't set `primary_group_id = NULL` for users whose primary group was this one. Removed users keep a primary group they no longer belong to, and it still shows as their flair/title.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "When an admin removes a member, `remove_member` leaves that user's `primary_group_id` pointing at the group they were just removed from.",
+     "description": "`group.users.delete(user_id)` only deletes the GroupUser row. It skips the `primary_group_id = NULL` cleanup that the old `usernames=`/`destroy_deletions` path did. A removed user keeps the group's primary-group flair, title and CSS class, so they still look like a member after an admin has taken them out.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-security"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "remove_member does not clear the removed user's primary_group_id.",
+     "description": "The old membership removal path (`usernames=` with `destroy_deletions`) set `primary_group_id = NULL` for removed users. `group.users.delete(user_id)` only deletes the join row, so a removed user can still have this group as their primary group (flair/title).",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-details"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "remove_member deletes the join row directly, so it skips the cleanup that other member removals do.",
+     "description": "`group.users.delete(user_id)` on a has_many :through removes the GroupUser row with delete_all. The existing removal paths (`Group#remove`, which destroys each GroupUser, and `destroy_deletions`) run GroupUser callbacks and set the user's `primary_group_id` to NULL. With this code, a removed user can keep the group as their primary group (its name and flair still show on their posts), and the `user_count` counter cache may not be decremented.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/controllers/admin/groups_controller.rb",
+     "line": 649,
+     "title": "remove_member deletes the join row without the cleanup that the old removal path did, so primary_group_id and user_count go stale.",
+     "description": "`group.users.delete(user_id)` on the has_many :through runs a plain `delete_all` on group_users. That skips the old `destroy_deletions` step, which cleared `users.primary_group_id`, so a removed user still shows the group as their primary group/title on posts. The GroupUser `user_count` counter cache is also not decremented, so the groups list shows a wrong count. If the user is not a member, `find` raises RecordNotFound (404).",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    }
+   ],
+   "importance": 0.25,
+   "p": 0.3203
+  }
+ ],
+ "stats": {}
+}

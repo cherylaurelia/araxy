@@ -1,0 +1,476 @@
+{
+ "findings": [
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 106,
+   "title": "Delete puts the object name in the metric's `kind` label, which creates one time series per object.",
+   "description": "`recordStorageDuration(false, mode3Str, name, method, ...)` passes the object name where every sibling passes `options.Kind`. This mislabels the metric and adds a new Prometheus series for every distinct deleted object, so cardinality grows without limit.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "Delete puts the object name in the metric's `kind` label, which creates one time series per object.",
+     "description": "`recordStorageDuration(false, mode3Str, name, method, ...)` passes the object name where every sibling passes `options.Kind`. This mislabels the metric and adds a new Prometheus series for every distinct deleted object, so cardinality grows without limit.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "A successful Delete records the object name in the metric's kind label.",
+     "description": "`recordStorageDuration(false, mode3Str, name, method, ...)` puts the object name where `options.Kind` belongs. This breaks metric grouping by kind and gives the label one value per object name, which can grow without limit.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "Delete success metric uses the object name as the kind label",
+     "description": "recordStorageDuration is passed `name` where every other call passes options.Kind. This creates one histogram series per deleted object (unbounded label cardinality) and makes delete metrics inconsistent with the other methods.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "A successful Delete records the object name in the kind label of the storage-duration metric.",
+     "description": "recordStorageDuration is called with `name` where the other calls pass `options.Kind`. This puts a per-object label value into the metric (unbounded label cardinality) and makes delete data inconsistent with the failure path and the other methods.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "A successful Delete puts the object name in the `kind` metric label instead of options.Kind.",
+     "description": "recordStorageDuration(false, mode3Str, name, method, ...) passes the resource name as the `kind` label. Each deleted object creates a new label value (unbounded cardinality) and breaks per-kind aggregation.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "On a successful delete, the storage metric is labelled with the object name instead of the kind.",
+     "description": "`recordStorageDuration(false, mode3Str, name, method, ...)` passes `name` where every other call passes `options.Kind`. This mislabels the metric and creates one label value per object name, which blows up the metric's cardinality.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "Mode 3 Delete passes the object name a user picked as the Prometheus `kind` label, so metric cardinality and memory grow without limit.",
+     "description": "After a successful delete, `recordStorageDuration` is called with `name` where the other calls pass `options.Kind`. That puts the resource name the client chose into the `kind` label of the `dual_writer_storage_duration_seconds` histogram. An authenticated user can repeatedly create and delete objects with unique names, adding a new native-histogram series each time, which bloats Grafana's memory and its /metrics output.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-security"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 106,
+     "title": "A successful Delete records the object name in the metric label where the kind belongs.",
+     "description": "recordStorageDuration(false, mode3Str, name, ...) passes the object name, while every other call passes options.Kind. This mixes up the label's meaning and creates a new time series for every deleted object name (unbounded cardinality).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6333333333333333,
+   "p": 0.8128
+  },
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 45,
+   "title": "When Create fails in unified storage, the failure is recorded as a legacy-storage duration.",
+   "description": "If d.Storage.Create returns an error, the code calls recordLegacyDuration(true, ...) even though storage was the call that failed. Storage create failures are missing from the storage metrics and show up as legacy failures for an operation that never ran.",
+   "severity": "low",
+   "confidence": 0.75,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "When Create fails in unified storage, the failure is recorded as a legacy-storage duration.",
+     "description": "If d.Storage.Create returns an error, the code calls recordLegacyDuration(true, ...) even though storage was the call that failed. Storage create failures are missing from the storage metrics and show up as legacy failures for an operation that never ran.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "A failed unified-storage Create is recorded as a legacy-storage error.",
+     "description": "When `d.Storage.Create` fails, the error branch calls `recordLegacyDuration(true, ...)` instead of `recordStorageDuration`. The legacy error metric goes up for a legacy write that never happened, and the storage error is not counted.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "Storage Create failure is recorded in the legacy duration metric",
+     "description": "When d.Storage.Create fails, the code calls recordLegacyDuration instead of recordStorageDuration. Unified storage errors are therefore attributed to legacy storage and the storage error metric never sees create failures.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "A failed unified-storage Create is recorded in the legacy duration metric.",
+     "description": "When d.Storage.Create returns an error, the code calls recordLegacyDuration(true, ...) instead of recordStorageDuration. Storage create errors are therefore counted against the legacy histogram, and the storage histogram never records a failed create.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "When Create fails in unified storage, the failure is recorded under the legacy duration metric.",
+     "description": "Create calls `d.recordLegacyDuration(true, ...)` after `d.Storage.Create` fails, so the error appears in the legacy latency histogram. Nothing is recorded in the storage histogram. In mode 1 and mode 2, the metric always matches the backend that was called.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "When the Storage create fails, the duration is recorded under the legacy metric instead of the storage metric.",
+     "description": "When `d.Storage.Create` fails, the code calls `recordLegacyDuration(true, ...)`. Storage create failures therefore show up as legacy errors and never appear in the storage duration/error metrics.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 45,
+     "title": "A failed Create in unified storage is recorded in the legacy duration metric.",
+     "description": "When d.Storage.Create fails, the code calls d.recordLegacyDuration(true, ...) instead of d.recordStorageDuration. Storage errors are therefore missing from the storage histogram and show up as legacy errors.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6333333333333333,
+   "p": 0.7036
+  },
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 129,
+   "title": "When Update fails in unified storage, the failure is recorded as a legacy-storage duration.",
+   "description": "If d.Storage.Update returns an error, the code calls recordLegacyDuration(true, ...) instead of recordStorageDuration. Storage update failures are left out of the storage metrics and counted against legacy storage, which was never called.",
+   "severity": "low",
+   "confidence": 0.75,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "When Update fails in unified storage, the failure is recorded as a legacy-storage duration.",
+     "description": "If d.Storage.Update returns an error, the code calls recordLegacyDuration(true, ...) instead of recordStorageDuration. Storage update failures are left out of the storage metrics and counted against legacy storage, which was never called.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "A failed unified-storage Update is recorded as a legacy-storage error.",
+     "description": "When `d.Storage.Update` fails, the code calls `recordLegacyDuration(true, ...)` instead of `recordStorageDuration`. Update failures in unified storage are therefore blamed on the legacy store in the metrics.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "Storage Update failure is recorded in the legacy duration metric",
+     "description": "On d.Storage.Update error the code calls recordLegacyDuration with the storage start time. Unified storage update failures are misattributed to legacy storage.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "A failed unified-storage Update is recorded in the legacy duration metric.",
+     "description": "When d.Storage.Update fails, the code calls recordLegacyDuration(true, ...), even though the timing covers the storage call. Storage update failures end up in the wrong histogram.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "When Update fails in unified storage, the failure is recorded under the legacy duration metric.",
+     "description": "After `d.Storage.Update` returns an error, the code calls `recordLegacyDuration(true, ...)`. Unified-storage update failures are therefore counted as legacy errors and never show up in the storage metric.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "When the Storage update fails, the duration is recorded under the legacy metric instead of the storage metric.",
+     "description": "When `d.Storage.Update` returns an error, `recordLegacyDuration(true, ...)` is called with the storage start time. Unified-storage update failures are counted as legacy failures.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 129,
+     "title": "A failed Update in unified storage is recorded in the legacy duration metric.",
+     "description": "When d.Storage.Update fails, recordLegacyDuration(true, ...) is called with startStorage. Storage update failures are reported as legacy failures and never reach the storage metric.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6333333333333333,
+   "p": 0.6658
+  },
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 166,
+   "title": "The background legacy DeleteCollection records its result as a storage duration.",
+   "description": "The goroutine that runs d.Legacy.DeleteCollection calls recordStorageDuration instead of recordLegacyDuration. Each successful delete-collection therefore adds two storage samples and no legacy sample, and legacy failures are reported as storage failures.",
+   "severity": "low",
+   "confidence": 0.75,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The background legacy DeleteCollection records its result as a storage duration.",
+     "description": "The goroutine that runs d.Legacy.DeleteCollection calls recordStorageDuration instead of recordLegacyDuration. Each successful delete-collection therefore adds two storage samples and no legacy sample, and legacy failures are reported as storage failures.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The legacy DeleteCollection result is recorded under the storage metric.",
+     "description": "Inside the legacy DeleteCollection goroutine, the result is recorded with `recordStorageDuration` instead of `recordLegacyDuration`. Legacy failures and latencies show up as unified-storage numbers, and each successful call records storage twice.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "Legacy DeleteCollection duration is recorded in the storage metric",
+     "description": "The goroutine that calls d.Legacy.DeleteCollection reports via recordStorageDuration instead of recordLegacyDuration. Storage is double-counted for delete-collection and legacy is never measured, with legacy errors showing up as storage errors.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The legacy DeleteCollection duration is recorded in the storage metric.",
+     "description": "The background goroutine times d.Legacy.DeleteCollection but calls recordStorageDuration. Legacy results, including the playlist legacy store's permanent 'not implemented' error, are therefore mixed into the storage histogram, and the legacy histogram never gets this data.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The legacy DeleteCollection result is recorded in the storage duration metric.",
+     "description": "The background goroutine runs `d.Legacy.DeleteCollection` but then calls `recordStorageDuration`. Each delete-collection gets a second storage sample, and legacy errors and latency are never recorded.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The async legacy DeleteCollection records its duration under the storage metric.",
+     "description": "The goroutine that runs `d.Legacy.DeleteCollection` reports its result with `recordStorageDuration`. Legacy delete-collection latency and errors are added to the storage metric, and the legacy metric never records them.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 166,
+     "title": "The legacy DeleteCollection result is recorded in the storage duration metric.",
+     "description": "The goroutine that runs d.Legacy.DeleteCollection calls d.recordStorageDuration instead of d.recordLegacyDuration. Legacy timings and errors are counted under storage, which also double-counts the storage series for delete-collection.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6333333333333333,
+   "p": 0.646
+  },
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 51,
+   "title": "The background legacy writes use the request context, so they get cancelled once the handler returns.",
+   "description": "Each goroutine builds its context with `context.WithTimeoutCause(ctx, ...)` on the incoming request context. The API server cancels that context as soon as the response is sent, so the legacy Create, Update, Delete and DeleteCollection calls can be aborted at random and the legacy store drifts out of sync. These goroutines also never log their errors, so the lost writes go unnoticed. Use `context.WithoutCancel(ctx)` as the parent.",
+   "severity": "high",
+   "confidence": 0.6,
+   "source": "fresh-general",
+   "support": 8,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "The background legacy writes use the request context, so they get cancelled once the handler returns.",
+     "description": "Each goroutine builds its context with `context.WithTimeoutCause(ctx, ...)` on the incoming request context. The API server cancels that context as soon as the response is sent, so the legacy Create, Update, Delete and DeleteCollection calls can be aborted at random and the legacy store drifts out of sync. These goroutines also never log their errors, so the lost writes go unnoticed. Use `context.WithoutCancel(ctx)` as the parent.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "Background legacy writes derive their context from the request context, which is cancelled once the handler returns",
+     "description": "The legacy Create/Update/Delete/DeleteCollection goroutines use context.WithTimeoutCause(ctx, ...) on the request ctx, which the HTTP server cancels as soon as the response is written. The legacy write then races with that cancellation and can be aborted, leaving legacy storage silently out of sync. The same pattern is at lines 110, 135 and 163; the fix is to detach the context (e.g. context.WithoutCancel) before applying the timeout.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "Background legacy writes run on the request context and can be cancelled as soon as the handler returns.",
+     "description": "Each goroutine builds its timeout from the request `ctx`. When the API server finishes the request, that context is cancelled, so the legacy create, update, delete or delete-collection can be aborted before it completes. Previously these calls ran synchronously and always finished. The same pattern affects lines 110, 135 and 163, and the resulting legacy errors are never logged.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "The background legacy writes use the request context, so they can be cancelled as soon as the handler returns.",
+     "description": "In Create, Update, Delete and DeleteCollection, the goroutine builds its timeout context from the incoming request ctx. The apiserver cancels that ctx once the response is sent, so the legacy write often fails with context canceled and the legacy store quietly drifts from unified storage. The new mode-3 playlist integration tests can also become flaky because of this. Wrapping the request ctx with context.WithoutCancel before adding the timeout would fix it.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "The background legacy writes use a context that is cancelled when the request finishes.",
+     "description": "`context.WithTimeoutCause(ctx, ...)` derives from the request context, which the apiserver cancels once the handler returns. Legacy Create, Update, Delete and DeleteCollection will often be cancelled before they finish, and the two stores silently drift apart. A detached context such as `context.WithoutCancel` is needed. The same pattern appears at lines 110, 135 and 163.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "The background legacy writes use the request context, so they can be cancelled once the request returns.",
+     "description": "The legacy Create/Update/Delete/DeleteCollection goroutines build their timeout from the incoming request `ctx`, which the API server cancels as soon as the handler responds. The legacy write can then be aborted (often before it starts), so legacy storage silently falls out of sync, whereas before the change these writes ran synchronously and always happened. The goroutines should derive their context from `context.WithoutCancel(ctx)`.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 110,
+     "title": "The background legacy delete, update and create are built on the request context, so they are often cancelled before they run and deleted data stays in the legacy store.",
+     "description": "The goroutine derives its timeout context from the request's `ctx`, and that context is cancelled as soon as the HTTP handler returns. `Legacy.Delete`, `Legacy.Update` and `Legacy.Create` can therefore fail silently. A resource the user deleted or changed through the k8s API can stay readable in its old form through the legacy SQL-backed endpoints, which still read the legacy store. Use `context.WithoutCancel(ctx)` and log the error so the change actually reaches the legacy store.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-security"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 51,
+     "title": "The background legacy writes use a context derived from the request, so they can be cancelled when the request finishes.",
+     "description": "Each goroutine builds its timeout context from the request ctx. Once the handler returns and the API server cancels the request context, the legacy Create/Update/Delete may be aborted, and the legacy store silently falls out of sync.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.412
+  },
+  {
+   "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+   "line": 97,
+   "title": "Delete puts the base logger into the context instead of the one with name, kind and method attached.",
+   "description": "ctx = klog.NewContext(ctx, d.Log) discards the `log` built on the line above. Storage and legacy delete calls that log via klog.FromContext therefore lose the name, kind and method fields.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-contracts",
+   "support": 6,
+   "members": [
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete puts the base logger into the context instead of the one with name, kind and method attached.",
+     "description": "ctx = klog.NewContext(ctx, d.Log) discards the `log` built on the line above. Storage and legacy delete calls that log via klog.FromContext therefore lose the name, kind and method fields.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete attaches the base logger to the context instead of the logger with request details.",
+     "description": "`ctx = klog.NewContext(ctx, d.Log)` drops the name, kind and method values that the line above added to `log`. Logs written further down by the storage layer lose that context.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete puts the base logger in the context instead of the enriched one",
+     "description": "`ctx = klog.NewContext(ctx, d.Log)` uses d.Log rather than the `log` built on the previous line, unlike every other method. Downstream storage and legacy delete logs lose the name/kind/method fields.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete puts the base logger into the context instead of the logger with request fields.",
+     "description": "`ctx = klog.NewContext(ctx, d.Log)` drops the name, kind and method values that every other method attaches with `klog.NewContext(ctx, log)`. Logs written by the downstream stores during a delete lose that context.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete puts the base logger into the context instead of the enriched `log`.",
+     "description": "`ctx = klog.NewContext(ctx, d.Log)` drops the name/kind/method values built on the line above. Loggers taken from the context in the storage calls lose that context, unlike the other methods.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/apiserver/rest/dualwriter_mode3.go",
+     "line": 97,
+     "title": "Delete stores d.Log in the context instead of the enriched logger.",
+     "description": "`ctx = klog.NewContext(ctx, d.Log)` drops the name/kind/method values that were just added to `log`. Downstream storage code that logs from the context loses that information, unlike every other method.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3411
+  }
+ ],
+ "stats": {}
+}

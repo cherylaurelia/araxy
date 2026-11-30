@@ -1,0 +1,336 @@
+{
+ "findings": [
+  {
+   "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+   "line": 340,
+   "title": "Recovery codes validated by the user storage are never used up, so any code can be replayed forever.",
+   "description": "isValid accepts any stored code (`anyMatch`) and never removes it. The local RecoveryAuthnCodesCredentialProvider, by contrast, checks only the next code and then calls removeRecoveryAuthnCode/updateStoredCredential. Nothing else consumes the code either: the authenticator only reads the federated credential. So one leaked recovery code works for every later login, and allCodesUsed() never becomes true for storage-backed users.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "Recovery codes validated by the user storage are never used up, so any code can be replayed forever.",
+     "description": "isValid accepts any stored code (`anyMatch`) and never removes it. The local RecoveryAuthnCodesCredentialProvider, by contrast, checks only the next code and then calls removeRecoveryAuthnCode/updateStoredCredential. Nothing else consumes the code either: the authenticator only reads the federated credential. So one leaked recovery code works for every later login, and allCodesUsed() never becomes true for storage-backed users.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "The test storage accepts any stored recovery code and never removes it, so codes can be reused indefinitely.",
+     "description": "`isValid` returns true if the input matches any code in the list instead of the next expected code, and never removes the used code. The login page keeps asking for code #1 while any code works, and the new test only covers one login with code #1, so it cannot catch this one-time-use problem.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-general"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "Test storage accepts any recovery code and never consumes it",
+     "description": "`isValid` matches the input against every stored raw code and does not remove the used one, so codes are reusable indefinitely and out-of-order codes pass; `getCredentials` rebuilds a full model each time, so the login page always asks for code #1 and `allCodesUsed()` can never become true. The new test therefore passes without exercising one-time or ordering semantics for storage-backed recovery codes.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "The user-storage check for recovery codes accepts any stored code and never uses it up, so each code can be reused forever.",
+     "description": "`isValid` returns true if the input matches any code in the stored list, even though the login form asks for one specific code number. The matched code is never removed. The login form keeps asking for code #1, the same code can be used again, and the 'all codes used' or regenerate logic is never triggered.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "The user-storage recovery-code check accepts any stored code and never uses it up, so codes can be replayed.",
+     "description": "isValid returns true if the input matches any of the plaintext codes and never removes the matched code. The authenticator expects the validator to consume the next code, as the local provider does. Here the same code can be reused forever, the login page always asks for code #1, and allCodesUsed never becomes true.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "Federated recovery codes are never used up, so any code can be reused any number of times.",
+     "description": "`isValid` accepts any stored raw code and never removes it from `myUser.recoveryCodes`. The authenticator rebuilds the credential from `getCredentials` with every code still present, so `allCodesUsed` is never true and the login page always asks for code #1. This breaks the single-use guarantee of recovery codes and means the required action to regenerate codes is never triggered.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 354,
+     "title": "The reference user storage accepts any of the user's stored codes, not just the requested one, and never removes it.",
+     "description": "`isValid` returns true if the input matches any code in the stored plaintext list. It ignores which code the login page asked for and never deletes the code it accepted. That allows replay and gives an attacker 12 valid targets instead of 1; anyone who copies this provider as a template gets the same weakness.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-security"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 340,
+     "title": "The test storage accepts any stored recovery code and never uses one up.",
+     "description": "`isValid` returns true when the input matches any code in the list, not the next requested one, and it never removes the matched code. A code can be reused forever and codes can be entered in any order, so the new test cannot catch wrong ordering or a missing consumption step.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "Recovery codes checked by user storage are never used up, so each code can be replayed indefinitely.",
+     "description": "When the federated validator accepts a code, Keycloak does not mark it as used. The credential from `getFederatedCredentialsStream` never shows codes being consumed, and `removeStoredCredentialById` is called with a federated credential id that does not exist in the local store, so it does nothing. One recovery code can therefore be used again and again, and the user is never made to regenerate codes.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-security"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.6188
+  },
+  {
+   "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+   "line": 235,
+   "title": "getCredentials throws a NullPointerException when the user is not in the provider's map.",
+   "description": "getMyUser can return null; every other method here checks for that, but getCredentials uses myUser.recoveryCodes straight away. Any getFederatedCredentialsStream call for such a user then throws a NullPointerException. That includes account REST, admin credential listing, CredentialDeleteHelper and RecoveryAuthnCodesUtils.getCredential, where the old default method returned an empty stream.",
+   "severity": "low",
+   "confidence": 0.4,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 235,
+     "title": "getCredentials throws a NullPointerException when the user is not in the provider's map.",
+     "description": "getMyUser can return null; every other method here checks for that, but getCredentials uses myUser.recoveryCodes straight away. Any getFederatedCredentialsStream call for such a user then throws a NullPointerException. That includes account REST, admin credential listing, CredentialDeleteHelper and RecoveryAuthnCodesUtils.getCredential, where the old default method returned an empty stream.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 235,
+     "title": "`getCredentials` throws a NullPointerException when the user is not in the provider's map.",
+     "description": "`getMyUser(user)` can return null, and the other methods (`isConfiguredFor`, `getDisableableCredentialTypesStream`) check for that. The new `getCredentials` reads `myUser.recoveryCodes` directly, so any federated credentials lookup for an unknown user, such as account REST or the recovery-code authenticator, will crash.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-general"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 232,
+     "title": "getCredentials() NPEs for unknown users and drops the credential id",
+     "description": "`getMyUser(user)` can return null (other methods in this class guard for it), and `myUser.recoveryCodes` then throws NPE from `getFederatedCredentialsStream()`. The model built with `createFromValues` also discards the id generated in `updateCredential`, so the federated recovery credential is returned with a null id and cannot be matched by id (e.g. CredentialDeleteHelper / account credential deletion).",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 235,
+     "title": "`getCredentials` throws a NullPointerException when the user is not in the provider's map.",
+     "description": "`getMyUser(user)` can return null, as the null checks in `isConfiguredFor` and `isValid` show, but `getCredentials` reads `myUser.recoveryCodes` without checking. Every call that lists federated credentials for such a user (account REST, admin credentials, recovery-code lookup) would then fail with an exception.",
+     "severity": "low",
+     "confidence": 0.25,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 232,
+     "title": "getCredentials dereferences getMyUser(user) without the null check its sibling methods do.",
+     "description": "getDisableableCredentialTypesStream, isConfiguredFor and isValid all return early when the user is not in the `users` map. getCredentials reads `myUser.recoveryCodes` directly instead. For a linked user missing from the map, it throws an NPE whenever credentials are listed (account REST, admin UserResource, or RecoveryAuthnCodesUtils.getCredential during login).",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 232,
+     "title": "`getCredentials` throws a NullPointerException when the user is missing from the provider's in-memory map.",
+     "description": "`getMyUser(user)` can return null, which `getDisableableCredentialTypesStream` and `isConfiguredFor` already check for. The new `getCredentials` reads `myUser.recoveryCodes` without that check, so listing credentials (account or admin REST, `getCredential` during login) fails for such users.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers/src/main/java/org/keycloak/testsuite/federation/BackwardsCompatibilityUserStorage.java",
+     "line": 232,
+     "title": "`getCredentials` throws a NullPointerException when the user is not in the provider's map.",
+     "description": "`getMyUser(user)` can return null; other methods such as `getDisableableCredentialTypesStream` and `isValid` check for that. `getCredentials` reads `myUser.recoveryCodes` directly, and it is now called through `getFederatedCredentialsStream()` for every federated user.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.4565
+  },
+  {
+   "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+   "line": 61,
+   "title": "When new recovery codes are saved to user storage, the user's old recovery codes in the Keycloak database are not removed and keep working.",
+   "description": "Before this change, `createCredential` always deleted the existing database recovery-codes credential before creating the new one. Now, when `updateCredential` succeeds in user storage, any old recovery codes in the database are left in place. `UserCredentialManager.isValid` falls back to the local `RecoveryAuthnCodesCredentialProvider`, so those stale codes are still accepted after the user regenerates codes. Also, `RecoveryAuthnCodesUtils.getCredential` prefers the user-storage credential, so the local credential that was actually used is never cleaned up and the required action is never set for it.",
+   "severity": "high",
+   "confidence": 0.6,
+   "source": "fresh-behaviour",
+   "support": 6,
+   "members": [
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 61,
+     "title": "When new recovery codes are saved to user storage, the user's old recovery codes in the Keycloak database are not removed and keep working.",
+     "description": "Before this change, `createCredential` always deleted the existing database recovery-codes credential before creating the new one. Now, when `updateCredential` succeeds in user storage, any old recovery codes in the database are left in place. `UserCredentialManager.isValid` falls back to the local `RecoveryAuthnCodesCredentialProvider`, so those stale codes are still accepted after the user regenerates codes. Also, `RecoveryAuthnCodesUtils.getCredential` prefers the user-storage credential, so the local credential that was actually used is never cleaned up and the required action is never set for it.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 125,
+     "title": "Regenerating recovery codes in user storage leaves the old local recovery-codes credential valid.",
+     "description": "When `updateCredential` succeeds in user storage, any recovery-codes credential already in the Keycloak DB is never deleted. Only the local path deletes the old one, via `RecoveryAuthnCodesCredentialProvider.createCredential`. `UserCredentialManager.isValid` falls back to the local `RecoveryAuthnCodesCredentialProvider` when the storage rejects a code, so the old codes the user meant to replace can still be used to log in.",
+     "severity": "high",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 126,
+     "title": "Existing local recovery-codes credential is not removed when new codes are stored in user storage",
+     "description": "When `updateCredential` succeeds in the user storage, the method returns without deleting a recovery-codes credential already in the Keycloak DB (e.g. set up before the storage supported the type). `UserCredentialManager.isValid` falls back to local providers when the storage rejects the input, so the old, supposedly replaced codes still authenticate, while the UI shows the storage credential.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 61,
+     "title": "Saving recovery codes to user storage leaves any old local recovery-codes credential in place, so the old codes still work.",
+     "description": "Before this change, the local provider's createCredential deleted the existing stored recovery-codes credential first. Now, when the user storage accepts the update, that step is skipped and the old credential stays in the Keycloak DB. UserCredentialManager.isValid also runs the local RecoveryAuthnCodesCredentialProvider after the federated validator, so codes the user regenerated away can still be used to log in.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 127,
+     "title": "Saving new recovery codes to user storage leaves the user's old local recovery codes in place and still valid.",
+     "description": "The old local provider path (`createCredential`) deleted any existing stored recovery-codes credential, but the new user-storage branch only logs and skips that step. Before this PR, federated users' codes were always stored locally, so when such a user regenerates codes, their old local codes stay valid: `UserCredentialManager.isValid` falls back to the local validator when user storage rejects the input. The authenticator also reads the federated credential instead of the one that was consumed, so its `allCodesUsed` check looks at the wrong credential.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/utils/CredentialHelper.java",
+     "line": 61,
+     "title": "New recovery codes saved to user storage leave the user's old local Keycloak recovery codes active.",
+     "description": "If `updateCredential` stores the new codes in the federated provider, nothing deletes the user's existing locally stored recovery-authn-codes credential. `UserCredentialManager.isValid` still asks the local `RecoveryAuthnCodesCredentialProvider`, so the old codes keep working after the user generates new ones. Those old codes may be the leaked ones the user was trying to replace.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-security"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3611
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+   "line": 86,
+   "title": "When all codes are used, the exhausted credential is removed only from Keycloak's own store, even if it came from the user storage.",
+   "description": "getCredential now returns the federated credential first, but the cleanup still calls removeStoredCredentialById. That only touches Keycloak's own store (the local DB or the federated-storage table), not the external storage provider. A storage-backed recovery-codes credential therefore survives after its codes are exhausted, and isConfiguredFor keeps reporting it as configured. The cleanup should call disableCredentialType, or otherwise go through the storage provider, for federated credentials.",
+   "severity": "low",
+   "confidence": 0.35,
+   "source": "fresh-siblings",
+   "support": 6,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "When all codes are used, the exhausted credential is removed only from Keycloak's own store, even if it came from the user storage.",
+     "description": "getCredential now returns the federated credential first, but the cleanup still calls removeStoredCredentialById. That only touches Keycloak's own store (the local DB or the federated-storage table), not the external storage provider. A storage-backed recovery-codes credential therefore survives after its codes are exhausted, and isConfiguredFor keeps reporting it as configured. The cleanup should call disableCredentialType, or otherwise go through the storage provider, for federated credentials.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "The all-codes-used check and cleanup run on the user-storage credential, which Keycloak never consumes and cannot delete.",
+     "description": "`getCredential` prefers the federated credential, but only the local provider removes a used code. A federated model therefore never reaches `allCodesUsed`, so the user is never asked to regenerate codes. If it did reach it, `removeStoredCredentialById` would run against the local or federated DB store with a federated id (null in the test provider), which does nothing to the user-storage credential.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 80,
+     "title": "Post-validation bookkeeping assumes a locally stored credential even when the credential comes from user storage",
+     "description": "After a successful validation the code now may get a federated credential, but still calls `removeStoredCredentialById(id)` on the local store when all codes are used, which is a no-op for a storage-held credential (the id may even be null), so exhausted codes are never removed there. If the storage validates but exposes nothing via getCredentials(), the model is null and CONFIGURE_RECOVERY_AUTHN_CODES is forced on the user after every successful login.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "The authenticator can now get a federated credential but still removes it with removeStoredCredentialById, which only handles local credentials.",
+     "description": "RecoveryAuthnCodesUtils.getCredential now returns the user-storage credential first. If all of its codes are used, removeStoredCredentialById is called with a federated id, which is often null (the test provider builds the model with createFromValues and never sets an id). That either does nothing or fails on a null id, and the user-storage credential is never disabled.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "When the recovery credential comes from user storage, the 'all codes used' cleanup removes from local storage instead of disabling it in user storage.",
+     "description": "`getCredential` may now return a federated credential, but cleanup still calls `removeStoredCredentialById` against the local or federated-attributes store, using an id that does not exist there (null for the test provider). The user-storage credential is never disabled, so it stays configured after all its codes are used.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/authentication/authenticators/browser/RecoveryAuthnCodesFormAuthenticator.java",
+     "line": 86,
+     "title": "A recovery-codes credential that comes from user storage is cleaned up through the local credential store, and its used codes are never consumed.",
+     "description": "`getCredential` can now return a credential from the user-storage provider, but the code after validation still treats it like a local one. Nothing removes the used code for a federated credential, so the login bean keeps asking for code #1. When `allCodesUsed()` is true, `removeStoredCredentialById(id)` runs against the local/federated credential store, which does not hold that credential (its id may even be null), so it has no effect.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.349
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/forms/login/freemarker/model/RecoveryAuthnCodeInputLoginBean.java",
+   "line": 19,
+   "title": "Login form crashes when a user storage validates recovery codes but does not expose them via getCredentials()",
+   "description": "`credentialModelOpt.get()` is called unconditionally. For a federated user whose storage reports isConfiguredFor(recovery-authn-codes) but keeps the default `CredentialInputUpdater.getCredentials()` (empty stream), and who has no local credential, the Optional is empty and rendering the recovery-code login page throws NoSuchElementException. A storage-returned model without the expected credentialData/secretData JSON also fails in createFromCredentialModel.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-mythos",
+   "support": 1,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/forms/login/freemarker/model/RecoveryAuthnCodeInputLoginBean.java",
+     "line": 19,
+     "title": "Login form crashes when a user storage validates recovery codes but does not expose them via getCredentials()",
+     "description": "`credentialModelOpt.get()` is called unconditionally. For a federated user whose storage reports isConfiguredFor(recovery-authn-codes) but keeps the default `CredentialInputUpdater.getCredentials()` (empty stream), and who has no local credential, the Optional is empty and rendering the recovery-code login page throws NoSuchElementException. A storage-returned model without the expected credentialData/secretData JSON also fails in createFromCredentialModel.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.305
+  }
+ ],
+ "stats": {}
+}

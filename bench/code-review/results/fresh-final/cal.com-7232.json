@@ -1,0 +1,314 @@
+{
+ "findings": [
+  {
+   "file": "packages/features/bookings/lib/handleCancelBooking.ts",
+   "line": 485,
+   "title": "Reminder cleanup is now fire-and-forget instead of being awaited with the other cancellation writes.",
+   "description": "Before this change, the reminder deletes were added to `prismaPromises` here (and to `remindersToDelete` in bookings.tsx requestReschedule) and awaited with the other writes. Now the async `deleteScheduledEmailReminder` and `deleteScheduledSMSReminder` calls run inside `forEach` without being awaited. The handler can respond, and a serverless function can freeze or exit, before the rows are deleted or flagged `cancelled`, so those reminders are still sent for the cancelled booking.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-siblings",
+   "support": 3,
+   "members": [
+    {
+     "file": "packages/features/bookings/lib/handleCancelBooking.ts",
+     "line": 485,
+     "title": "Reminder cleanup is now fire-and-forget instead of being awaited with the other cancellation writes.",
+     "description": "Before this change, the reminder deletes were added to `prismaPromises` here (and to `remindersToDelete` in bookings.tsx requestReschedule) and awaited with the other writes. Now the async `deleteScheduledEmailReminder` and `deleteScheduledSMSReminder` calls run inside `forEach` without being awaited. The handler can respond, and a serverless function can freeze or exit, before the rows are deleted or flagged `cancelled`, so those reminders are still sent for the cancelled booking.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/workflows.tsx",
+     "line": 574,
+     "title": "Reminder cancellation/deletion is no longer awaited before new reminders are scheduled",
+     "description": "The old code awaited the DB deletes of the old reminders; now deleteScheduledEmailReminder/deleteScheduledSMSReminder are fire-and-forget (here and in the cancel and requestReschedule paths), and they swallow their own errors. The mutation can return and reschedule new reminders while the old ones are still live, and a failed cancellation is silently lost, leaving duplicate reminders for the same booking and step.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/bookings/lib/handleCancelBooking.ts",
+     "line": 485,
+     "title": "Reminder database changes are no longer awaited when a booking is cancelled or a reschedule is requested.",
+     "description": "The base version collected the `workflowReminder.deleteMany` calls and awaited them with `Promise.all`. The head version calls the async delete helpers in `forEach` without awaiting them. In serverless deployments the request can finish before the update or delete runs, so a reminder is never flagged or removed and is still sent. `requestReschedule` in `bookings.tsx` has the same problem.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    }
+   ],
+   "importance": 0.5666666666666668,
+   "p": 0.703
+  },
+  {
+   "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+   "line": 222,
+   "title": "The immediate-delete path cancels at SendGrid but never removes or flags the DB row.",
+   "description": "With `immediateDelete` (used when handleNewBooking reschedules), the function returns after the SendGrid cancel without deleting the WorkflowReminder or setting `cancelled`. The rescheduled booking keeps a stale `scheduled: true` reminder row. If the SendGrid call fails, the error is swallowed and the cron never retries, so the reminder for the old booking time is still sent.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-intent",
+   "support": 5,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 222,
+     "title": "The immediate-delete path cancels at SendGrid but never removes or flags the DB row.",
+     "description": "With `immediateDelete` (used when handleNewBooking reschedules), the function returns after the SendGrid cancel without deleting the WorkflowReminder or setting `cancelled`. The rescheduled booking keeps a stale `scheduled: true` reminder row. If the SendGrid call fails, the error is swallowed and the cron never retries, so the reminder for the old booking time is still sent.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 222,
+     "title": "The immediateDelete path cancels the SendGrid batch but never deletes or flags the WorkflowReminder row.",
+     "description": "When handleNewBooking calls this during a reschedule with immediateDelete=true, the email is cancelled in SendGrid, but the reminder row for the old booking stays with scheduled=true and cancelled=null. It lingers as an apparently active reminder until the cron removes it after its date passes, whereas SMS reminders on the same path are deleted from the database.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 219,
+     "title": "immediateDelete branch cancels at SendGrid but never deletes or flags the WorkflowReminder row",
+     "description": "With immediateDelete=true the function returns right after the SendGrid cancel, leaving the DB row in place with cancelled unset. That is fine where the row is cascade-deleted (workflow or step deletion), but handleNewBooking uses it for the rescheduled original booking, where nothing cascades, so stale reminder rows accumulate on the old booking and get re-cancelled by later workflow edits.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/bookings/lib/handleNewBooking.ts",
+     "line": 966,
+     "title": "Reschedule path uses immediate SendGrid cancel and an ineffective try/catch around un-awaited promises",
+     "description": "Passing immediateDelete=true on reschedule bypasses the deferred-cancel mechanism this PR introduces (each reschedule consumes a SendGrid scheduled-send cancellation slot) and leaves the old email reminder rows in the DB un-deleted and not marked cancelled. The surrounding try/catch also cannot catch anything, because the async delete calls are neither awaited nor returned.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 213,
+     "title": "The `immediateDelete` path neither removes nor flags the DB row, so a failed SendGrid cancel is never retried.",
+     "description": "When `immediateDelete` is true (used for reschedules in handleNewBooking and for deleted workflows and steps), the function only sends the SendGrid cancel and returns. If that request fails, the error is just logged, the row is not marked `cancelled`, and the cron never retries, so the old booking's reminder is still sent. Unlike the SMS sibling and the other branches, this path also leaves the reminder row in the DB.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 345,
+     "title": "The `immediateDelete` path cancels the SendGrid batch but never removes or flags the WorkflowReminder row.",
+     "description": "With `immediateDelete=true` the function returns right after the SendGrid cancel. When a booking is rescheduled (handleNewBooking), the original booking's reminder rows are left with `scheduled: true` and a stale referenceId and are not marked cancelled. They stay attached to the old booking until the cron purges them after their scheduled date. The SMS helper and the no-referenceId branch both delete the row, so this branch behaves inconsistently with them.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5,
+   "p": 0.5696
+  },
+  {
+   "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+   "line": 56,
+   "title": "One failed SendGrid cancel request stops the cron from cancelling every remaining reminder, and the deletes already queued are never run.",
+   "description": "The whole loop sits inside one try/catch, and the Prisma delete promises are lazy, so they only run at the final Promise.all. If any `/v3/user/scheduled_sends` request throws (rate limit, invalid or already-cancelled batch), the reminders later in the list are never cancelled and their emails still go out for cancelled bookings. The rows that were already cancelled are not deleted either, so the next run sends the same requests again and can hit the same failure each time until the scheduled dates pass.",
+   "severity": "high",
+   "confidence": 0.5,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 56,
+     "title": "One failed SendGrid cancel request stops the cron from cancelling every remaining reminder, and the deletes already queued are never run.",
+     "description": "The whole loop sits inside one try/catch, and the Prisma delete promises are lazy, so they only run at the final Promise.all. If any `/v3/user/scheduled_sends` request throws (rate limit, invalid or already-cancelled batch), the reminders later in the list are never cancelled and their emails still go out for cancelled bookings. The rows that were already cancelled are not deleted either, so the next run sends the same requests again and can hit the same failure each time until the scheduled dates pass.",
+     "severity": "high",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 56,
+     "title": "One failed SendGrid cancel aborts the whole cancellation batch and can block it permanently.",
+     "description": "The whole loop sits inside a single try, and the prisma.delete promises are lazy and only run at the final Promise.all. So if any `client.request` throws, none of the reminders cancelled earlier in that run are deleted. On the next run those same batch_ids are sent again, and SendGrid rejects a batch that already has a cancel status, so the loop fails at the first entry every time and later cancelled reminders are never cancelled. Each reminder should be cancelled and deleted in its own try/catch.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 66,
+     "title": "Cron cancel loop defers DB deletes until every SendGrid call succeeds, so one failure blocks the whole batch",
+     "description": "The prisma delete promises are only collected (Prisma promises are lazy) and executed in Promise.all after the loop. If any client.request throws, the catch skips all deletes, including those for reminders already cancelled at SendGrid. On the next run those rows are re-POSTed, and SendGrid rejects a batch_id that already has a status, so the loop can abort at the same reminder every time and later cancelled reminders are never cancelled, meaning emails go out for cancelled bookings.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 56,
+     "title": "One failed SendGrid cancel request stops the whole cancellation batch and keeps already-cancelled rows, so the same failure repeats on every run.",
+     "description": "All reminders share one try/catch, and the row deletes only run after the loop finishes. If any request fails (for example, a batch that `handleNewBooking` already cancelled with the immediate path after `requestReschedule` flagged it), the loop stops: later reminders are not cancelled and earlier successes are not deleted. The next run re-sends cancel for those same batch IDs and can fail again, so emails for cancelled bookings may still go out.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 56,
+     "title": "One failed SendGrid cancel stops the whole batch, and none of the completed cancels get their rows deleted.",
+     "description": "All cancel requests run inside a single try block. The `prisma.workflowReminder.delete` calls are lazy Prisma promises that only execute at the final `Promise.all`. If any `client.request` throws, every later reminder is skipped and the rows already cancelled are never deleted. A reminder that keeps failing (for example, an invalid or expired batch_id) therefore blocks cancellation of every reminder queued after it on every cron run, and those emails still go out for cancelled bookings. The other loop in this file uses a try/catch per reminder.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 57,
+     "title": "If one SendGrid cancel fails, the whole cancellation batch is skipped and later runs keep failing the same way.",
+     "description": "All cancellations share one try/catch. When any `client.request` throws (for example, a batch that already has a cancel status after an immediate cancel or an earlier partial run), the loop stops, the remaining cancelled reminders are never cancelled at SendGrid, and none of the lazy `prisma.workflowReminder.delete` promises run. Every later cron run hits the same failing reminder first, so emails for cancelled or rescheduled bookings can still go out.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 56,
+     "title": "A single failed SendGrid cancel stops the whole cancellation loop, and the deletes already queued never run.",
+     "description": "The try/catch wraps the entire for-loop, so one rejected `client.request` (for example a batch that was already cancelled or is invalid) jumps to the catch. The remaining reminders are never cancelled, and the lazy Prisma `delete` promises queued for the successful ones are never awaited, so they never execute. The failing reminder also stays `cancelled: true`, so the same failure can repeat on every cron run.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.45,
+   "p": 0.5041
+  },
+  {
+   "file": "packages/features/bookings/lib/handleNewBooking.ts",
+   "line": 964,
+   "title": "This try/catch cannot catch anything, because the async delete calls inside forEach are never awaited.",
+   "description": "`deleteScheduledEmailReminder` and `deleteScheduledSMSReminder` are async and are called inside `forEach` without awaiting them. Any rejection happens after the try block has exited, so the `log.error` branch is dead code. The calls only avoid unhandled rejections because the helpers catch their own errors.",
+   "severity": "low",
+   "confidence": 0.55,
+   "source": "fresh-details",
+   "support": 1,
+   "members": [
+    {
+     "file": "packages/features/bookings/lib/handleNewBooking.ts",
+     "line": 964,
+     "title": "This try/catch cannot catch anything, because the async delete calls inside forEach are never awaited.",
+     "description": "`deleteScheduledEmailReminder` and `deleteScheduledSMSReminder` are async and are called inside `forEach` without awaiting them. Any rejection happens after the try block has exited, so the `log.error` branch is dead code. The calls only avoid unhandled rejections because the helpers catch their own errors.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4666666666666666,
+   "p": 0.4184
+  },
+  {
+   "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+   "line": 225,
+   "title": "Deferred cancellation lets already-scheduled emails go out when a booking is cancelled shortly before the reminder time.",
+   "description": "Cancelling a booking or a reschedule request now only sets `cancelled: true` and leaves the actual SendGrid cancel to the 15-minute cron. If the cancellation happens within about 15 minutes of the send time (or within SendGrid's 10-minute cancel cutoff), the email has already gone out before the next cron run. That run then removes the row in its 'scheduledDate <= now' deleteMany without ever cancelling the batch, so attendees of cancelled bookings still get reminders. Reminders this close to their send time should be cancelled immediately.",
+   "severity": "medium",
+   "confidence": 0.45,
+   "source": "fresh-general",
+   "support": 6,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 225,
+     "title": "Deferred cancellation lets already-scheduled emails go out when a booking is cancelled shortly before the reminder time.",
+     "description": "Cancelling a booking or a reschedule request now only sets `cancelled: true` and leaves the actual SendGrid cancel to the 15-minute cron. If the cancellation happens within about 15 minutes of the send time (or within SendGrid's 10-minute cancel cutoff), the email has already gone out before the next cron run. That run then removes the row in its 'scheduledDate <= now' deleteMany without ever cancelling the batch, so attendees of cancelled bookings still get reminders. Reminders this close to their send time should be cancelled immediately.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 225,
+     "title": "Cancelling a booking shortly before its email reminder is due can no longer stop the email.",
+     "description": "The non-immediate path now only sets `cancelled: true` and leaves the SendGrid cancel to the cron, which runs every 15 minutes. Before, the cancel was sent at once. If a booking is cancelled or rescheduled less than about 25 minutes before the send time, the cron may not run until SendGrid's cancel cutoff has passed, so the reminder is still delivered.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 225,
+     "title": "Cancelling a booking now only flags the email reminder, so reminders due within the next cron interval still get sent.",
+     "description": "Before this change, cancelling or reschedule-requesting a booking cancelled the SendGrid batch straight away. Now it only sets `cancelled: true` and leaves the cancel to the cron, which runs every 15 minutes. A booking cancelled shortly before its reminder's send time (before the next cron run) still triggers the reminder email, and the cron then deletes the row as already past.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 224,
+     "title": "Deferred cancellation means a reminder due within one cron interval of a cancel or reschedule is still sent.",
+     "description": "An already-scheduled email is now only flagged `cancelled: true`; the real SendGrid cancel waits for the next 15-minute cron run. If a booking is cancelled or rescheduled less than about 15 minutes before the reminder's send time, SendGrid sends it before the cron sees the flag, and the cron's first step then deletes the row because its date has passed. The old code cancelled right away, so cancelled bookings now get reminders they did not get before.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/emailReminderManager.ts",
+     "line": 225,
+     "title": "Deferring cancellation to the cron lets reminders that are due soon still be sent for cancelled bookings.",
+     "description": "Already-scheduled email reminders are now only flagged `cancelled`, and the SendGrid cancel waits for the next 15-minute cron run. SendGrid only accepts cancellations up to about 10 minutes before the send time. So if a booking is cancelled, or a workflow step edited, shortly before a reminder's send time, the reminder is still sent, whereas the old code cancelled it immediately.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleEmailReminders.ts",
+     "line": 44,
+     "title": "A cancelled reminder that falls due before the next cron run is deleted without being cancelled, so the email still goes out.",
+     "description": "`deleteScheduledEmailReminder` without `immediateDelete` only sets `cancelled: true` and relies on this cron to cancel the batch. If the booking is cancelled shortly before the reminder's send time and the next cron run happens after that time, the deleteMany at the top of the handler (scheduledDate <= now) deletes the row first. The SendGrid batch is never cancelled, so the reminder email is sent for a cancelled booking.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.26666666666666666,
+   "p": 0.32
+  },
+  {
+   "file": "packages/features/ee/workflows/lib/reminders/smsReminderManager.ts",
+   "line": 379,
+   "title": "A failed Twilio cancel now leaves the reminder row in the database.",
+   "description": "The database delete now runs inside the same try block, after `twilio.cancelSMS`. If Twilio throws (for example, the message was already sent or the SID is invalid), the row is never deleted. Before, callers deleted the row whatever happened with Twilio, so these rows now build up for cancelled bookings and for disabled or edited workflows.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-behaviour",
+   "support": 2,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/smsReminderManager.ts",
+     "line": 379,
+     "title": "A failed Twilio cancel now leaves the reminder row in the database.",
+     "description": "The database delete now runs inside the same try block, after `twilio.cancelSMS`. If Twilio throws (for example, the message was already sent or the SID is invalid), the row is never deleted. Before, callers deleted the row whatever happened with Twilio, so these rows now build up for cancelled bookings and for disabled or edited workflows.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/lib/reminders/smsReminderManager.ts",
+     "line": 180,
+     "title": "SMS reminder row is not deleted when the Twilio cancel fails",
+     "description": "The DB delete now sits after twilio.cancelSMS inside the same try, so if the Twilio call throws (e.g. message already sent or cancelled, or a network error) the reminder row is never removed. Previously callers always deleted the row regardless of provider outcome, so cancelled or rescheduled bookings can now keep orphaned SMS reminder rows.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.3046
+  }
+ ],
+ "stats": {}
+}

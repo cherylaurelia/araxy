@@ -1,0 +1,114 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/incidents/grouptype.py",
+   "line": 11,
+   "title": "MetricAlertDetectorHandler now subclasses the abstract StatefulDetectorHandler without implementing its abstract members, so it can no longer be instantiated.",
+   "description": "Before this change the handler implemented `evaluate`. Now it is just `pass` on top of `StatefulDetectorHandler`, which leaves `counter_names`, `get_dedupe_value`, `get_group_key_values` and the new `build_occurrence_and_event_data` abstract. Any `metric_alert_fire` detector therefore raises `TypeError: Can't instantiate abstract class` when `Detector.detector_handler` calls `group_type.detector_handler(self)`, which crashes `process_detectors` for every detector in that batch instead of skipping this one.",
+   "severity": "high",
+   "confidence": 0.85,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler now subclasses the abstract StatefulDetectorHandler without implementing its abstract members, so it can no longer be instantiated.",
+     "description": "Before this change the handler implemented `evaluate`. Now it is just `pass` on top of `StatefulDetectorHandler`, which leaves `counter_names`, `get_dedupe_value`, `get_group_key_values` and the new `build_occurrence_and_event_data` abstract. Any `metric_alert_fire` detector therefore raises `TypeError: Can't instantiate abstract class` when `Detector.detector_handler` calls `group_type.detector_handler(self)`, which crashes `process_detectors` for every detector in that batch instead of skipping this one.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract StatefulDetectorHandler subclass with no implementations, so creating it raises TypeError.",
+     "description": "`StatefulDetectorHandler` declares abstract `counter_names`, `get_dedupe_value`, `get_group_key_values` and (after this PR) `build_occurrence_and_event_data`, and `MetricAlertDetectorHandler` is just `pass`. For any Detector of type `metric_alert_fire`, `Detector.detector_handler` calls `group_type.detector_handler(self)`, which raises `TypeError: Can't instantiate abstract class`. That crashes `process_detectors` for every detector in the batch. Before this PR the handler was concrete and returned an empty result.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract class that cannot be instantiated",
+     "description": "The handler now subclasses StatefulDetectorHandler with only `pass`, so the abstract members `counter_names`, `get_dedupe_value`, `get_group_key_values` and `build_occurrence_and_event_data` are unimplemented. `Detector.detector_handler` calls `group_type.detector_handler(self)`, which raises `TypeError: Can't instantiate abstract class` for any detector of type `metric_alert_fire`, crashing `process_detectors` where it previously returned an empty result.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract class that cannot be instantiated, so any metric_alert_fire detector raises TypeError.",
+     "description": "The handler now subclasses StatefulDetectorHandler with only `pass`, so it leaves `counter_names`, `get_dedupe_value`, `get_group_key_values` and the new abstract `build_occurrence_and_event_data` unimplemented. As a result, `Detector.detector_handler` (`group_type.detector_handler(self)`) raises TypeError for any detector of type `metric_alert_fire`, and `process_detectors` crashes on it. The base version was a concrete handler whose evaluate returned an empty result and did nothing else.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract class with no implementations, so creating it raises TypeError.",
+     "description": "The handler now subclasses StatefulDetectorHandler with only `pass`, so it leaves the abstract `counter_names`, `get_dedupe_value`, `get_group_key_values` and the new `build_occurrence_and_event_data` unimplemented. For any detector of type `metric_alert_fire`, `Detector.detector_handler` calls `group_type.detector_handler(self)`, which raises `TypeError: Can't instantiate abstract class`. That exception crashes `process_detectors`. Before this PR the handler was concrete and `evaluate` returned an empty result.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract class that cannot be instantiated, so any metric_alert_fire detector raises TypeError.",
+     "description": "The PR changes `MetricAlertDetectorHandler` to subclass `StatefulDetectorHandler` with only `pass`, so it leaves `counter_names`, `get_dedupe_value`, `get_group_key_values` and the new `build_occurrence_and_event_data` unimplemented. As a result, `Detector.detector_handler` (`group_type.detector_handler(self)`) raises `TypeError: Can't instantiate abstract class` for detectors of type `metric_alert_fire`, and that makes `process_detectors` crash. Before the change this handler could be instantiated and simply returned no results.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/incidents/grouptype.py",
+     "line": 11,
+     "title": "MetricAlertDetectorHandler is now an abstract class that cannot be instantiated, so any metric_alert_fire detector raises TypeError.",
+     "description": "The class now subclasses StatefulDetectorHandler with only `pass`, so `counter_names`, `get_dedupe_value`, `get_group_key_values` and `build_occurrence_and_event_data` stay abstract. `Detector.detector_handler` calls `group_type.detector_handler(self)`, which raises TypeError for a detector of type `metric_alert_fire`. Before this change the handler was concrete and just returned an empty result.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5666666666666668,
+   "p": 0.7662
+  },
+  {
+   "file": "tests/sentry/workflow_engine/processors/test_detector.py",
+   "line": 465,
+   "title": "Every mock occurrence has the same hardcoded id, and IssueOccurrence equality only compares `id`, so the new occurrence assertions check almost nothing.",
+   "description": "`IssueOccurrence.__eq__` compares only `self.id`, and `build_mock_occurrence_and_event` always uses `id=\"eb4b0acffadb4d098d48cb14165ab578\"`. So result comparisons and `assert_called_once_with`/`assert_has_calls` pass even when the fingerprint, group key, value or priority is wrong. For example, `TestEvaluateGroupKeyValue.test_dedupe` builds the expected occurrence for \"val1\" while evaluating \"group_key\", and `test_state_results_multi_group` cannot tell group_1's occurrence from group_2's.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-general",
+   "support": 2,
+   "members": [
+    {
+     "file": "tests/sentry/workflow_engine/processors/test_detector.py",
+     "line": 465,
+     "title": "Every mock occurrence has the same hardcoded id, and IssueOccurrence equality only compares `id`, so the new occurrence assertions check almost nothing.",
+     "description": "`IssueOccurrence.__eq__` compares only `self.id`, and `build_mock_occurrence_and_event` always uses `id=\"eb4b0acffadb4d098d48cb14165ab578\"`. So result comparisons and `assert_called_once_with`/`assert_has_calls` pass even when the fingerprint, group key, value or priority is wrong. For example, `TestEvaluateGroupKeyValue.test_dedupe` builds the expected occurrence for \"val1\" while evaluating \"group_key\", and `test_state_results_multi_group` cannot tell group_1's occurrence from group_2's.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "tests/sentry/workflow_engine/processors/test_detector.py",
+     "line": 252,
+     "title": "The mock occurrence uses a fixed id, so the occurrence assertions do not check fingerprint, priority or group.",
+     "description": "`IssueOccurrence.__eq__` compares only `id`, and `build_mock_occurrence_and_event` always uses the same hard-coded id. Every expected occurrence therefore equals every actual one, whatever its fingerprint, group key or `initial_issue_priority`. The new tests, including the multi-group `assert_has_calls`, would pass even if the hook got the wrong group key or priority; a unique id per group key or a check of the fingerprint would fix this.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.26666666666666666,
+   "p": 0.3254
+  }
+ ],
+ "stats": {}
+}

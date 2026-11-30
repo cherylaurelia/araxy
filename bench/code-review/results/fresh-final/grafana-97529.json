@@ -1,0 +1,277 @@
+{
+ "findings": [
+  {
+   "file": "pkg/storage/unified/search/bleve.go",
+   "line": 88,
+   "title": "Removing the lock that wrapped all of BuildIndex lets two callers build the same index at the same time, and one overwrites the other.",
+   "description": "Before, `cacheMu` serialized whole builds. Now concurrent `getOrCreateIndex` calls for one missing key (a Search request and the watch-event handler, or parallel init workers) both run `bleve.New`/`NewMemOnly` and fill an index at once. For file-backed indexes, both open the same directory, so one fails or the files get corrupted. For in-memory indexes, the last `b.cache[key] = idx` wins, so documents written by events into the losing index are silently lost. Nothing re-checks the cache or locks per key before building.",
+   "severity": "medium",
+   "confidence": 0.4,
+   "source": "fresh-siblings",
+   "support": 6,
+   "members": [
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 88,
+     "title": "Removing the lock that wrapped all of BuildIndex lets two callers build the same index at the same time, and one overwrites the other.",
+     "description": "Before, `cacheMu` serialized whole builds. Now concurrent `getOrCreateIndex` calls for one missing key (a Search request and the watch-event handler, or parallel init workers) both run `bleve.New`/`NewMemOnly` and fill an index at once. For file-backed indexes, both open the same directory, so one fails or the files get corrupted. For in-memory indexes, the last `b.cache[key] = idx` wins, so documents written by events into the losing index are silently lost. Nothing re-checks the cache or locks per key before building.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 88,
+     "title": "BuildIndex no longer serializes builds, so the same key can be built concurrently",
+     "description": "With the cacheMu lock held only around the final cache assignment, two callers that both see GetIndex return nil (e.g. a Search request and the watch-event goroutine via getOrCreateIndex) build the same index in parallel. For file-backed indexes the second bleve.New(dir) fails because the path already exists; for memory indexes one build silently overwrites the other in the cache, losing any writes made to the discarded index and double-incrementing the IndexTenants metric.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 137,
+     "title": "Removing the BuildIndex lock lets two builds of the same key run at once, and the later one silently replaces the other's index.",
+     "description": "getOrCreateIndex checks and then builds without coordination. Concurrent callers for a missing key (watch events, Search requests) now build in parallel. For file-backed indexes both call bleve.New on the same directory. For memory indexes the last write to b.cache replaces the other index, so documents written to the replaced index are lost.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 96,
+     "title": "With the cacheMu lock removed, BuildIndex calls for the same key can now run at the same time and race on one index directory.",
+     "description": "getOrCreateIndex checks the cache and then builds without any lock, so a Search request and a watch event for a namespace that has no index yet can both reach BuildIndex at once. Before, they were serialized. Now both can call bleve.New on the same file directory together, or build duplicate indexes where the last one written to the cache wins, silently dropping documents written to the other.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 88,
+     "title": "Removing the BuildIndex mutex lets concurrent requests rebuild the same index many times, with no limit.",
+     "description": "The PR took out `cacheMu.Lock` around the whole build, and `getOrCreateIndex` has no per-key guard (no singleflight). Any authenticated user can send many Search, History or Origin requests for a namespace/resource that has no index yet. Each request then runs its own full `ListIterator` over every resource (limit 1e12) and allocates a separate index, and for file-backed indexes `bleve.New` is called on the same directory at once, which causes CPU, memory and database exhaustion and errors or corruption when the same index directory is created at the same time.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-security"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 88,
+     "title": "With the BuildIndex lock removed, two callers can build the same key's index at the same time.",
+     "description": "`getOrCreateIndex` checks `GetIndex` and then builds without any per-key guard. With the cache lock now held only for the final map write, concurrent Search requests and watch events for an unindexed key can run BuildIndex for that key at the same time. They do duplicate work, increment IndexTenants twice, and for file-backed indexes the second `bleve.New` on the same directory fails.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5333333333333333,
+   "p": 0.7276
+  },
+  {
+   "file": "pkg/storage/unified/search/bleve.go",
+   "line": 146,
+   "title": "TotalDocs ranges over the index cache map without holding cacheMu, but it is now called while other goroutines can write to the map.",
+   "description": "`search.init` now calls `s.search.TotalDocs()` (search.go:216) right after it starts the watch-event goroutine. That goroutine can call `getOrCreateIndex` \u2192 `BuildIndex`, which writes `b.cache[key]`. The metrics collector also calls TotalDocs. An unlocked `range b.cache` running at the same time as a map write can crash the process with \"concurrent map iteration and map write\"; TotalDocs should take `b.cacheMu.RLock()`.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-details",
+   "support": 8,
+   "members": [
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs ranges over the index cache map without holding cacheMu, but it is now called while other goroutines can write to the map.",
+     "description": "`search.init` now calls `s.search.TotalDocs()` (search.go:216) right after it starts the watch-event goroutine. That goroutine can call `getOrCreateIndex` \u2192 `BuildIndex`, which writes `b.cache[key]`. The metrics collector also calls TotalDocs. An unlocked `range b.cache` running at the same time as a map write can crash the process with \"concurrent map iteration and map write\"; TotalDocs should take `b.cacheMu.RLock()`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs reads the index cache map without holding cacheMu, and search init now calls it while the cache can be written",
+     "description": "`search.init` now calls `s.search.TotalDocs()` right after it starts the watch-event goroutine. That goroutine's `handleEvent` \u2192 `getOrCreateIndex` \u2192 `BuildIndex` path writes `b.cache` under `cacheMu`, but `TotalDocs` ranges over the same map with no lock. A concurrent map read and write like this is a data race, and Go can abort the process with a fatal 'concurrent map iteration and map write' error during startup. The Prometheus index-metrics collector, which also calls `TotalDocs`, has the same problem now that init runs eagerly.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs iterates the cache map without holding cacheMu",
+     "description": "searchSupport.init now calls s.search.TotalDocs() after it has already started the watch-event goroutine, which can call BuildIndex and write b.cache. TotalDocs reads the map with no lock, so this is a concurrent map read/write that can crash the process with a fatal error (it is also unsafe against concurrent Search-triggered builds).",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs reads the cache map without holding cacheMu, while BuildIndex now writes to it concurrently.",
+     "description": "The new init log line and the metrics collector call TotalDocs, which loops over b.cache without a lock. Index builds triggered by watch events or search requests write to the map at the same time. Go can then fail with \"concurrent map iteration and map write\", so TotalDocs should take cacheMu.RLock.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs ranges over the index cache without holding cacheMu while BuildIndex writes to it from other goroutines.",
+     "description": "search.init now calls TotalDocs right after it starts the goroutine that handles watch events. That goroutine can call getOrCreateIndex -> BuildIndex -> `b.cache[key] = idx` at the same moment. BuildIndex no longer holds the lock for the whole build, so builds and TotalDocs readers (including the metrics collector) overlap more often, and an unlocked map iteration during a write can crash the process with \"concurrent map iteration and map write\".",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs reads the index cache map without taking cacheMu, and init now calls it while other code may be writing to the map.",
+     "description": "`search.init` now logs `s.search.TotalDocs()` right after it starts the watch-event goroutine. That goroutine calls `getOrCreateIndex`\u2192`BuildIndex`, which writes `b.cache` under `cacheMu`, while TotalDocs ranges over the same map with no lock. The sibling `GetIndex` takes `cacheMu.RLock()` for this reason. Without the lock, a write during the range can crash the process with \"concurrent map iteration and map write\".",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/storage/unified/search/bleve.go",
+     "line": 146,
+     "title": "TotalDocs reads the cache map without a lock, and the new call in init can hit a concurrent map write.",
+     "description": "The new log line in searchSupport.init calls TotalDocs right after starting the event goroutine. That goroutine can call BuildIndex, which writes b.cache, and the index metrics collector also calls TotalDocs on a schedule. Reading the map without cacheMu.RLock during a write can crash the process with a fatal \"concurrent map iteration and map write\" error.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/storage/unified/resource/search.go",
+     "line": 216,
+     "title": "The new TotalDocs call in init reads the index cache map without a lock while the event watcher goroutine may be writing to it.",
+     "description": "`init` starts the event-handling goroutine and then calls `s.search.TotalDocs()`. That function ranges over `b.cache` without taking `cacheMu`. If an incoming write event makes `handleEvent` build an index (`BuildIndex` writes `b.cache` under the lock) at the same moment, Go's runtime fatally crashes the process with a concurrent map read/write.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-security"
+    }
+   ],
+   "importance": 0.4166666666666667,
+   "p": 0.5579
+  },
+  {
+   "file": "pkg/storage/unified/resource/search.go",
+   "line": 190,
+   "title": "Parallel index-build goroutines write to the shared outer `err` variable, so a build failure can be lost.",
+   "description": "Each errgroup worker assigns its result to the shared `err` from init and then returns it. Builds used to be serialized by the BuildIndex lock; now they really run concurrently, so one worker's nil can overwrite another's error before `return err`, and group.Wait() may report success even though an index failed to build. `totalBatchesIndexed++` is also an unsynchronized data race.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-contracts",
+   "support": 3,
+   "members": [
+    {
+     "file": "pkg/storage/unified/resource/search.go",
+     "line": 190,
+     "title": "Parallel index-build goroutines write to the shared outer `err` variable, so a build failure can be lost.",
+     "description": "Each errgroup worker assigns its result to the shared `err` from init and then returns it. Builds used to be serialized by the BuildIndex lock; now they really run concurrently, so one worker's nil can overwrite another's error before `return err`, and group.Wait() may report success even though an index failed to build. `totalBatchesIndexed++` is also an unsynchronized data race.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/storage/unified/resource/search.go",
+     "line": 190,
+     "title": "Parallel init workers share one `err` variable (and `totalBatchesIndexed`), so a build error can be lost.",
+     "description": "Each errgroup goroutine assigns the outer `err` and then returns it. With the BuildIndex mutex gone, builds really run in parallel, so another goroutine can overwrite a failing worker's error with nil before it is returned. init can then report success when an index build failed. `totalBatchesIndexed++` is also an unsynchronized data race.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/storage/unified/resource/search.go",
+     "line": 190,
+     "title": "Parallel init workers write to the shared `err` and `totalBatchesIndexed` variables without synchronisation.",
+     "description": "With the BuildIndex mutex removed, the errgroup workers now really build indexes in parallel. Each worker assigns to the outer `err` (`_, _, err = s.build(...)`) and runs `totalBatchesIndexed++` with no synchronisation. This is a data race: the race detector will flag it and the reported `namespaced_indexed` count can be wrong. Use a local `err :=` and an atomic counter instead.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.35000000000000003,
+   "p": 0.3644
+  },
+  {
+   "file": "pkg/storage/unified/resource/server.go",
+   "line": 321,
+   "title": "After Stop, the server keeps serving requests because no handler checks initErr anymore.",
+   "description": "Stop still sets `s.initErr` to \"service is stopping\"/\"service is stopped\" and cancels the backend. Before this change, every handler called `s.Init(ctx)` and returned that error. With those calls removed, Create/Update/Delete/Read/List/Watch/etc. keep running against a stopped backend and a cancelled watcher. Callers get confusing failures or hung watches instead of a clean \"service is stopped\" error.",
+   "severity": "medium",
+   "confidence": 0.4,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 321,
+     "title": "After Stop, the server keeps serving requests because no handler checks initErr anymore.",
+     "description": "Stop still sets `s.initErr` to \"service is stopping\"/\"service is stopped\" and cancels the backend. Before this change, every handler called `s.Init(ctx)` and returned that error. With those calls removed, Create/Update/Delete/Read/List/Watch/etc. keep running against a stopped backend and a cancelled watcher. Callers get confusing failures or hung watches instead of a clean \"service is stopped\" error.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 321,
+     "title": "Requests and health checks are no longer rejected after Stop, because nothing checks initErr any more",
+     "description": "`Stop` still signals shutdown by setting `s.initErr` to \"service is stopping\" or \"service is stopped\". Before this PR, every RPC (Create/Read/List/Watch/IsHealthy and the rest) returned that error through `s.Init(ctx)`. With those calls removed, a stopped server keeps accepting reads and writes on a backend that has been stopped or cancelled, and `IsHealthy` keeps reporting SERVING during shutdown.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 258,
+     "title": "Removing per-request Init checks drops the init/stop error gate on all handlers",
+     "description": "Handlers previously returned s.initErr via s.Init(ctx), which also made them reject requests after Stop() sets initErr to \"service is stopping\". Now Create/Update/Delete/Read/List/Watch/Search etc. keep operating on a stopped server (closed backend, cancelled broadcaster) instead of failing cleanly. Separately, when Init fails in the constructor the cancelable ctx is never cancelled and already-initialised lifecycle resources are leaked.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 320,
+     "title": "After Stop(), requests are no longer rejected because the per-request Init/initErr check was removed.",
+     "description": "Stop still sets s.initErr to \"service is stopping\" or \"service is stopped\", but no request handler reads it any more. Before this change, Create/Update/Delete/Read/List/Watch/Search/IsHealthy/blob calls made after Stop returned that error. Now they keep reaching the stopped backend, and IsHealthy keeps reporting healthy during shutdown.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 321,
+     "title": "Requests are no longer rejected after Stop because the per-request Init/initErr checks were removed.",
+     "description": "Stop still sets s.initErr to \"service is stopping\"/\"service is stopped\", but Create, Update, Delete, Read, List, Watch, Search, History, Origin, IsHealthy, PutBlob and GetBlob no longer call Init. Nothing reads initErr after construction anymore, so calls made after Stop (or while it runs) go through to a backend that has been cancelled or shut down, where they used to fail cleanly.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 320,
+     "title": "Requests are no longer rejected after Stop, because the per-request Init checks that enforced it were removed.",
+     "description": "Stop still sets s.initErr to \"service is stopping\"/\"service is stopped\", but nothing reads initErr any more: Create, Update, Delete, Read, List, Watch, Search, the blob calls and IsHealthy all used to call s.Init and return that error. Now those calls keep running against a backend that has been cancelled, instead of failing cleanly with the stopped error.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/storage/unified/resource/server.go",
+     "line": 321,
+     "title": "Stop no longer stops requests, because the handlers stopped checking `initErr`.",
+     "description": "Stop sets `s.initErr` to \"service is stopping\"/\"service is stopped\" so that later calls fail. Before this PR every handler called `s.Init(ctx)`, which returned that error. With those calls removed, Create, Read, List, Watch, IsHealthy and the other handlers keep running against a stopped backend and a cancelled broadcaster, and the health check keeps reporting healthy after shutdown.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.20000000000000004,
+   "p": 0.3058
+  }
+ ],
+ "stats": {}
+}

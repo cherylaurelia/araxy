@@ -1,0 +1,105 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/integrations/services/assignment_source.py",
+   "line": 18,
+   "title": "The `queued` default is `timezone.now()`, which runs once when the module is imported, so every AssignmentSource gets the same stale timestamp.",
+   "description": "A dataclass default is evaluated when the class is defined, not when each instance is created. Every `AssignmentSource.from_integration(...)` or `AssignmentSource(...)` call without an explicit `queued` therefore records the process import time instead of when the assignment was queued, and `to_dict()` passes that wrong timestamp to the outbound task. Using `field(default_factory=timezone.now)` would fix it.",
+   "severity": "medium",
+   "confidence": 0.85,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "The `queued` default is `timezone.now()`, which runs once when the module is imported, so every AssignmentSource gets the same stale timestamp.",
+     "description": "A dataclass default is evaluated when the class is defined, not when each instance is created. Every `AssignmentSource.from_integration(...)` or `AssignmentSource(...)` call without an explicit `queued` therefore records the process import time instead of when the assignment was queued, and `to_dict()` passes that wrong timestamp to the outbound task. Using `field(default_factory=timezone.now)` would fix it.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "The `queued` default is computed once at import time, so every AssignmentSource gets the same stale timestamp.",
+     "description": "`queued: datetime = timezone.now()` runs once, when the class is defined. Every AssignmentSource created without an explicit `queued` (including every one made by `from_integration`) therefore records when the process started, not when the sync was queued. It should be `field(default_factory=timezone.now)`.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "`queued` default is evaluated once at import time instead of per instance",
+     "description": "`queued: datetime = timezone.now()` is evaluated when the class is defined, so every AssignmentSource created via from_integration (or from_dict without a `queued` key) carries the process start time rather than the time the assignment was queued. The timestamp is therefore stale and identical across all instances in a long-running worker; it should use `field(default_factory=timezone.now)`.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "`queued` defaults to the time the module was imported, not the time the assignment was queued.",
+     "description": "`queued: datetime = timezone.now()` runs once, when the class is defined. Every `AssignmentSource` built by `from_integration()` or with no explicit `queued` therefore gets the process start time. Any code that reads `queued` to order events or detect stale ones gets a wrong value; it should use `field(default_factory=timezone.now)`.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "The `queued` default is `timezone.now()`, which runs once at import time, so every AssignmentSource gets the same stale timestamp.",
+     "description": "Python evaluates a dataclass field default once, when the class is defined. As a result, every AssignmentSource built with `from_integration` (or without an explicit `queued`) records the time the process started, not the time the assignment was queued. Any code that reads `queued` for ordering, staleness or debugging gets wrong values; the fix is `field(default_factory=timezone.now)`.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "The `queued` default is `timezone.now()`, which runs once when the module is imported, so every AssignmentSource gets the same stale timestamp.",
+     "description": "A dataclass default is evaluated once, when the class is defined. As a result, every `AssignmentSource` built by `from_integration`, or by `from_dict` without a `queued` key, carries the process's import time instead of the time the assignment was queued. Use `field(default_factory=timezone.now)` so each instance gets its own current time.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/integrations/services/assignment_source.py",
+     "line": 18,
+     "title": "The `queued` default is computed once, when the module is imported, not each time an AssignmentSource is created.",
+     "description": "`queued: datetime = timezone.now()` runs a single time at class definition. Every AssignmentSource built without an explicit `queued` (including every one from `from_integration`) gets the process start time, so `queued` never shows when the assignment was actually queued. Use `field(default_factory=timezone.now)` instead.",
+     "severity": "medium",
+     "confidence": 0.93,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.8333333333333334,
+   "p": 0.8871
+  },
+  {
+   "file": "src/sentry/integrations/mixins/issues.py",
+   "line": 51,
+   "title": "The new `assignment_source` parameter on the abstract `sync_status_outbound` is never passed, and the matching abstract `sync_assignee_outbound` was not updated.",
+   "description": "No caller passes `assignment_source` to `sync_status_outbound`: the `sync_status_outbound` task calls it without one. `ExampleIntegration.sync_status_outbound` doesn't accept it or `**kwargs` either. The new kwarg is actually passed to `sync_assignee_outbound`, whose abstract signature was left unchanged, so this looks like the change landed on the wrong method.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-details",
+   "support": 1,
+   "members": [
+    {
+     "file": "src/sentry/integrations/mixins/issues.py",
+     "line": 51,
+     "title": "The new `assignment_source` parameter on the abstract `sync_status_outbound` is never passed, and the matching abstract `sync_assignee_outbound` was not updated.",
+     "description": "No caller passes `assignment_source` to `sync_status_outbound`: the `sync_status_outbound` task calls it without one. `ExampleIntegration.sync_status_outbound` doesn't accept it or `**kwargs` either. The new kwarg is actually passed to `sync_assignee_outbound`, whose abstract signature was left unchanged, so this looks like the change landed on the wrong method.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5666666666666667,
+   "p": 0.5433
+  }
+ ],
+ "stats": {}
+}

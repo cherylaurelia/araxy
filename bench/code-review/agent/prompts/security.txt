@@ -1,0 +1,6 @@
+You are reviewing a pull request for security problems. Pull request title: {title}
+The full diff is in .araxy-pr/diff.patch. The pre-change versions of the changed files are under .araxy-pr/base/ (same relative paths). The working directory is the repository at the pull request's head.
+
+Trace every value that reaches the changed code from outside: request parameters, headers, cookies, URLs, uploaded files, webhooks, other services, and stored data a user controls. Check output encoding and escaping (HTML, JavaScript, SQL, shell, URLs, logs), authentication and authorization on every changed entry point, tenant and ownership checks, redirects and cross-origin rules (framing, CORS, postMessage origins, cookies), secrets and tokens, cryptography, and denial of service through unbounded work. The problems are the ones an attacker or an ordinary user can actually trigger.
+
+Use Read, Grep and Glob to check the code before you report anything. Report each problem once, at the line in the head version of the file where it is best fixed. Give a one-sentence title and a description of one to three sentences that says concretely what goes wrong and when. Set confidence (0 to 1) to how sure you are that it is real. Report every problem you believe is real, and leave out ones you checked and found harmless.

@@ -1,0 +1,390 @@
+{
+ "findings": [
+  {
+   "file": "app/assets/stylesheets/desktop/topic-post.scss",
+   "line": 291,
+   "title": "The light/dark arguments for reply-link usernames are swapped, so light-theme links lose contrast.",
+   "description": "The original color was scale-color($primary, $lightness: 30%). Everywhere else the PR keeps the light value as-is and uses (100 - X)% on $secondary for dark themes, but here it became primary 70% / secondary 30%. Light themes now render these bold usernames much paler (70% instead of 30%), and dark themes get a dim 30% secondary instead of 70%. It should be (primary 30%, secondary 70%).",
+   "severity": "medium",
+   "confidence": 0.85,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "The light/dark arguments for reply-link usernames are swapped, so light-theme links lose contrast.",
+     "description": "The original color was scale-color($primary, $lightness: 30%). Everywhere else the PR keeps the light value as-is and uses (100 - X)% on $secondary for dark themes, but here it became primary 70% / secondary 30%. Light themes now render these bold usernames much paler (70% instead of 30%), and dark themes get a dim 30% secondary instead of 70%. It should be (primary 30%, secondary 70%).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "The light-theme color for these bold links went from 30% to 70% lightness, and the dark-theme value was inverted the wrong way.",
+     "description": "The old value was `scale-color($primary, $lightness: 30%)`, but the new light branch uses 70%. Bold links in this block get much lighter and harder to read on light themes. The dark branch uses `$secondary` at 30% when it should be 70%. It should be `dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%))`.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "Light-theme lightness changed from 30% to 70% for embedded reply username links",
+     "description": "The original was scale-color($primary, $lightness: 30%); the replacement uses 70% for light themes and 30% of $secondary for dark themes, i.e. the two values are swapped. The link becomes much paler (low contrast) on light themes and too dark on dark themes; it should be 30% / 70%.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "Light-theme link color changed from 30% to 70% lightness, and the dark branch uses the wrong mirrored value.",
+     "description": "In light themes the link was scale-color($primary, 30%) and is now 70%, so it renders much lighter. The dark branch uses $secondary at 30%, while the pattern used everywhere else maps 30% to 70%. The two values look swapped or mis-typed; it should be dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%)).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "Light-theme value for the link color changed from 30% to 70%, and the dark-theme value is mirrored wrongly.",
+     "description": "The original was scale-color($primary, $lightness: 30%), but the light branch now uses 70% and the dark branch uses $secondary at 30%. On light themes these bold links become much paler than before. On dark themes they are dim rather than the intended 70%. The fix should be dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%)).",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "The light-theme colour for the bold link at line 291 changed from 30% to 70% lightness, and the dark-theme value got the matching 30% instead of 70%.",
+     "description": "Before this change the bold `a` used scale-color($primary, $lightness: 30%). Now light themes get $primary at 70%, which is much paler. Dark themes get $secondary at 30% rather than the expected 70%, so the link is dimmer than intended in both themes. The arguments look inverted compared with the 30/70 pattern used everywhere else.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/topic-post.scss",
+     "line": 291,
+     "title": "Light-theme lightness for the avatar link changed from 30% to 70%, and the dark value is not its mirror.",
+     "description": "Before this change the link was `scale-color($primary, $lightness: 30%)`. Now the light branch uses 70% and the dark branch uses `$secondary` at 30%, so light-theme links get much paler, which is a regression the PR did not set out to make. By the 100-X rule used everywhere else in the PR, this should be `dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%))`.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5333333333333333,
+   "p": 0.746
+  },
+  {
+   "file": "app/assets/stylesheets/mobile/modal.scss",
+   "line": 102,
+   "title": "Light and dark values for .custom-message-length are swapped (70% became 30%/70%).",
+   "description": "The original was scale-color($primary, $lightness: 70%). The light branch now uses 30% and the dark branch $secondary at 70%. The hint text on mobile is much darker on light themes and too bright on dark themes. It should be dark-light-choose(scale-color($primary, $lightness: 70%), scale-color($secondary, $lightness: 30%)), the same as desktop/modal.scss.",
+   "severity": "medium",
+   "confidence": 0.85,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "Light and dark values for .custom-message-length are swapped (70% became 30%/70%).",
+     "description": "The original was scale-color($primary, $lightness: 70%). The light branch now uses 30% and the dark branch $secondary at 70%. The hint text on mobile is much darker on light themes and too bright on dark themes. It should be dark-light-choose(scale-color($primary, $lightness: 70%), scale-color($secondary, $lightness: 30%)), the same as desktop/modal.scss.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "The light-theme color for `.custom-message-length` went from 70% to 30% lightness.",
+     "description": "The old value was `scale-color($primary, $lightness: 70%)`, but the new light branch uses 30% and the dark branch uses `$secondary` at 70%. The faint hint becomes dark, prominent text on light mobile themes. The desktop version of the same rule correctly uses primary 70% / secondary 30%.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "Lightness values swapped for .custom-message-length on mobile",
+     "description": "The original was $primary at 70% lightness (the desktop counterpart correctly became 70% / 30%), but here the conversion uses 30% for light themes and 70% of $secondary for dark themes. The hint text changes appearance on light themes and is inverted relative to desktop on both theme types.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "The light and dark lightness values for .custom-message-length are swapped.",
+     "description": "The base used scale-color($primary, $lightness: 70%), but the head's light branch uses primary 30%, so the hint text is much darker in light themes. The dark branch uses secondary 70% instead of 30%. The desktop version of the same rule correctly uses primary 70% / secondary 30%.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "The light/dark values for `.custom-message-length` are inverted on mobile, so light themes get much darker text.",
+     "description": "The original was scale-color($primary, $lightness: 70%), and the desktop sibling in desktop/modal.scss now correctly uses (primary 70%, secondary 30%). The mobile version was changed to (primary 30%, secondary 70%). Light-theme mobile users now see dark text where it used to be faint, and dark themes get the wrong shade too.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "The lightness values for the mobile `.custom-message-length` colour are swapped, which darkens it on light themes.",
+     "description": "The original was scale-color($primary, $lightness: 70%), a pale hint. Now light themes get $primary at 30%, which is much darker, and dark themes get $secondary at 70% instead of 30%. The matching rule in desktop/modal.scss correctly uses 70%/30%.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/modal.scss",
+     "line": 102,
+     "title": "Light and dark values for `.custom-message-length` are swapped, so the light-theme color changes from 70% to 30%.",
+     "description": "The original was `scale-color($primary, $lightness: 70%)`. The new light branch uses 30% and the dark branch uses `$secondary` at 70%, the reverse of the desktop version of the same rule (70/30). Light-theme mobile users get much darker text than before.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5333333333333333,
+   "p": 0.6347
+  },
+  {
+   "file": "app/assets/stylesheets/mobile/user.scss",
+   "line": 497,
+   "title": "Same mistake on mobile: the notification `.name` lightness changed from 30% to 50%.",
+   "description": "The original was `scale-color($primary, $lightness: 30%)`, but the replacement uses 50%/50%. This changes the light-theme color and drops the contrast between `.name` and `.title`. It should be `dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%))`.",
+   "severity": "medium",
+   "confidence": 0.8,
+   "source": "fresh-details",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "Same mistake on mobile: the notification `.name` lightness changed from 30% to 50%.",
+     "description": "The original was `scale-color($primary, $lightness: 30%)`, but the replacement uses 50%/50%. This changes the light-theme color and drops the contrast between `.name` and `.title`. It should be `dark-light-choose(scale-color($primary, $lightness: 30%), scale-color($secondary, $lightness: 70%))`.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "The `.name` color on light themes went from 30% to 50% lightness.",
+     "description": "The old value was `scale-color($primary, $lightness: 30%)`, but the new light branch uses 50% (dark branch `$secondary` 50%). On light mobile themes the name gets lighter. It should be primary 30% / secondary 70%.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "Mobile user .name colour changed from 30% to 50% lightness in the light theme",
+     "description": "The original was scale-color($primary, $lightness: 30%), but the replacement uses 50% / 50% instead of 30% / 70%. The light-theme colour regresses and the name is no longer distinguishable from the .title colour.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "Light-theme .name color changed from 30% to 50% lightness.",
+     "description": "The base used scale-color($primary, $lightness: 30%), but the head uses primary 50% / secondary 50%, so the light-theme appearance changes when only dark themes were meant to change. It should be primary 30% / secondary 70%.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "Light-theme color for .name on mobile changed from 30% to 50%.",
+     "description": "The original was scale-color($primary, $lightness: 30%), but the new light branch uses 50% (and the dark branch 50% instead of 70%). This changes how light-theme users see the page, which the PR is not supposed to do, and makes .name look the same as .title.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "Mobile notification `.name` has the same 30%\u219250% light-theme change, departing from the (X, 100-X) convention.",
+     "description": "The original scale-color($primary, $lightness: 30%) became (primary 50%, secondary 50%) instead of (30%, 70%). The name loses contrast in light themes and looks the same as `.title`.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/user.scss",
+     "line": 497,
+     "title": "The light-theme colour for `.name` on mobile changed from 30% to 50% lightness.",
+     "description": "The original was scale-color($primary, $lightness: 30%) but the new code uses 50%/50% instead of 30%/70%. Light-theme users therefore see a lighter name, which is a regression the PR should not cause.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.4713
+  },
+  {
+   "file": "app/assets/stylesheets/mobile/topic-post.scss",
+   "line": 182,
+   "title": "Mobile topic-map `h3` changes the light-theme color from 20% to 50% instead of keeping it and adding a secondary 80% dark value.",
+   "description": "The base used scale-color($primary, $lightness: 20%). The desktop counterpart (desktop/topic-post.scss) became (primary 20%, secondary 80%), but mobile became (50%, 50%). Light-theme mobile headings get noticeably lighter, and dark-theme ones are dimmer than on desktop.",
+   "severity": "low",
+   "confidence": 0.7,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "Mobile topic-map `h3` changes the light-theme color from 20% to 50% instead of keeping it and adding a secondary 80% dark value.",
+     "description": "The base used scale-color($primary, $lightness: 20%). The desktop counterpart (desktop/topic-post.scss) became (primary 20%, secondary 80%), but mobile became (50%, 50%). Light-theme mobile headings get noticeably lighter, and dark-theme ones are dimmer than on desktop.",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "The light-theme color for `h3` went from 20% to 50% lightness.",
+     "description": "The old value was `scale-color($primary, $lightness: 20%)`, but the new light branch uses 50% (dark branch `$secondary` 50%). On light mobile themes the h3 text gets noticeably lighter. The desktop version of this rule correctly uses primary 20% / secondary 80%.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "Mobile topic map h3 colour changed from 20% to 50% lightness",
+     "description": "The original was scale-color($primary, $lightness: 20%) (the desktop counterpart correctly became 20% / 80%), but here it was converted to 50% / 50%. The heading becomes noticeably lighter on light themes and identical to the h4 colour, and the dark-theme value is also wrong (should be 80%).",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "Light-theme h3 color changed from 20% to 50% lightness.",
+     "description": "The base used scale-color($primary, $lightness: 20%), but the head uses primary 50% / secondary 50%, so mobile light themes now show lighter h3 text. The desktop version of the same rule correctly uses primary 20% / secondary 80%.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "Light-theme value for the h3 heading changed from 20% to 50%.",
+     "description": "The original was scale-color($primary, $lightness: 20%), but the new light branch uses 50% (and the dark branch 50% instead of 80%). Topic-map h3 headings on mobile get noticeably lighter on light themes, and no longer match the desktop rule, which keeps 20%/80%.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "The light-theme colour for the mobile `h3` changed from 20% to 50% lightness.",
+     "description": "The original was scale-color($primary, $lightness: 20%). The replacement uses 50%/50% instead of 20%/80%, so the heading is noticeably lighter on light themes. The matching desktop rule at desktop/topic-post.scss:321 correctly uses 20%/80%.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 182,
+     "title": "Light-theme color for the mobile topic-map `h3` changed from 20% to 50% lightness.",
+     "description": "The original was `scale-color($primary, $lightness: 20%)`, and the matching desktop rule became 20%/80%. Here both branches were set to 50%, so the heading gets noticeably lighter in light themes. It should be `dark-light-choose(scale-color($primary, $lightness: 20%), scale-color($secondary, $lightness: 80%))`.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.4496
+  },
+  {
+   "file": "app/assets/stylesheets/desktop/user.scss",
+   "line": 522,
+   "title": "The notification `.name` color changes from 30% to 50% lightness for light themes, unlike every other converted rule.",
+   "description": "The base used scale-color($primary, $lightness: 30%), which by the PR's pattern should become (primary 30%, secondary 70%). It was changed to (50%, 50%) instead. In light themes the name now looks the same as the neighboring `.title`, losing its intended emphasis, and dark themes get a dimmer color than the convention gives.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "The notification `.name` color changes from 30% to 50% lightness for light themes, unlike every other converted rule.",
+     "description": "The base used scale-color($primary, $lightness: 30%), which by the PR's pattern should become (primary 30%, secondary 70%). It was changed to (50%, 50%) instead. In light themes the name now looks the same as the neighboring `.title`, losing its intended emphasis, and dark themes get a dimmer color than the convention gives.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "The `.name` color on light themes went from 30% to 50% lightness.",
+     "description": "The old value was `scale-color($primary, $lightness: 30%)`, but the new light branch uses 50% (dark branch `$secondary` 50%). On light themes the name is lighter than before and now matches `.title`. It should be primary 30% / secondary 70%.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "User .name colour changed from 30% to 50% lightness in the light theme",
+     "description": "The original was scale-color($primary, $lightness: 30%), but the replacement uses 50% / 50% instead of 30% / 70%. This lightens the name on light themes and makes it identical to the adjacent .title colour, losing the intended emphasis.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "Light-theme .name color changed from 30% to 50% lightness.",
+     "description": "The base used scale-color($primary, $lightness: 30%), but the head uses 50% for light themes and $secondary 50% for dark themes. That changes the light-theme look, which the PR doesn't intend, and breaks the 30%\u219270% mirror. It should be primary 30% / secondary 70%.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "Light-theme color for .name changed from 30% to 50%.",
+     "description": "The original value was scale-color($primary, $lightness: 30%), but the new light branch uses 50% (and the dark branch 50% instead of 70%). The username in the user-card/notification area gets lighter on light themes, which this PR should not change, and no longer stands out from .title.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "The light-theme colour for `.name` on the user card changed from 30% to 50% lightness.",
+     "description": "The original was scale-color($primary, $lightness: 30%). The PR wrote dark-light-choose($primary 50%, $secondary 50%) when it should have been ($primary 30%, $secondary 70%). This lightens the name on light themes, which the PR shouldn't touch, and gives dark themes the wrong value.",
+     "severity": "low",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/stylesheets/desktop/user.scss",
+     "line": 522,
+     "title": "Light-theme lightness for the notification `.name` changed from 30% to 50%.",
+     "description": "The original color was `scale-color($primary, $lightness: 30%)`, but the new light branch uses 50% and the dark branch 50%. The name now looks the same as `.title` and is lighter than before in light themes. It should be 30%/70%.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.4366
+  }
+ ],
+ "stats": {}
+}

@@ -1,0 +1,37 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/monitors/logic/incident_occurrence.py",
+   "line": 168,
+   "title": "The monitor context ignores the `config` copy that has the readable schedule_type and returns the raw config instead.",
+   "description": "`get_monitor_environment_context` copies the config and swaps `schedule_type` for its display value, but the returned dict uses `monitor_environment.monitor.config` rather than the local `config`. The copy is never used, so the occurrence context always gets the raw integer schedule_type. The fix is to return `config`.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-details",
+   "support": 2,
+   "members": [
+    {
+     "file": "src/sentry/monitors/logic/incident_occurrence.py",
+     "line": 168,
+     "title": "The monitor context ignores the `config` copy that has the readable schedule_type and returns the raw config instead.",
+     "description": "`get_monitor_environment_context` copies the config and swaps `schedule_type` for its display value, but the returned dict uses `monitor_environment.monitor.config` rather than the local `config`. The copy is never used, so the occurrence context always gets the raw integer schedule_type. The fix is to return `config`.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    },
+    {
+     "file": "src/sentry/monitors/logic/incident_occurrence.py",
+     "line": 168,
+     "title": "Monitor context returns the original config instead of the copy whose schedule_type was converted to its display name.",
+     "description": "get_monitor_environment_context copies the config and replaces schedule_type with get_schedule_type_display(), but the returned dict uses monitor_environment.monitor.config. The occurrence's monitor context therefore holds the raw integer schedule_type and the copy is never used. This was already in the base mark_failed.py and moved over unchanged.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-contracts"
+    }
+   ],
+   "importance": 0.13,
+   "p": 0.3635
+  }
+ ],
+ "stats": {}
+}

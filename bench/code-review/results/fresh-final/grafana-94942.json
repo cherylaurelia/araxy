@@ -1,0 +1,186 @@
+{
+ "findings": [
+  {
+   "file": "pkg/expr/reader.go",
+   "line": 195,
+   "title": "enableSqlExpressions always returns false, so SQL expressions are rejected even when the sqlExpressions feature flag is on.",
+   "description": "Both branches of enableSqlExpressions return false, so the feature flag has no effect. Every QueryTypeSQL query passed to ReadQuery now fails with \"sqlExpressions is not implemented\". In the base version these queries were parsed into an SQLCommand. The function should return h.features.IsEnabledGlobally(featuremgmt.FlagSqlExpressions).",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 195,
+     "title": "enableSqlExpressions always returns false, so SQL expressions are rejected even when the sqlExpressions feature flag is on.",
+     "description": "Both branches of enableSqlExpressions return false, so the feature flag has no effect. Every QueryTypeSQL query passed to ReadQuery now fails with \"sqlExpressions is not implemented\". In the base version these queries were parsed into an SQLCommand. The function should return h.features.IsEnabledGlobally(featuremgmt.FlagSqlExpressions).",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 194,
+     "title": "enableSqlExpressions always returns false, so the sqlExpressions feature flag is ignored",
+     "description": "Both branches return false, so every SQL expression query is rejected with \"sqlExpressions is not implemented\", even when FlagSqlExpressions is turned on globally. The negated `enabled` variable also reads backwards: it is true when the flag is off.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 195,
+     "title": "enableSqlExpressions returns false on every path, so SQL expressions are rejected even when the feature flag is on",
+     "description": "The helper negates the flag check and then returns false in both branches, so ReadQuery always fails QueryTypeSQL with \"sqlExpressions is not implemented\" regardless of FlagSqlExpressions. It should return the flag value (true when the toggle is enabled).",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 195,
+     "title": "enableSqlExpressions always returns false, so SQL expressions are rejected even when the sqlExpressions feature flag is on.",
+     "description": "The helper negates IsEnabledGlobally(FlagSqlExpressions), and both of its branches return false. Every QueryTypeSQL query read by ExpressionQueryReader.ReadQuery (the expressionParser path in nodes.go) therefore fails with \"sqlExpressions is not implemented\", whatever the flag says. The frontend still offers SQL expressions when the flag is enabled (public/app/features/expressions/types.ts:73).",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 194,
+     "title": "`enableSqlExpressions` returns false on every path, so SQL expressions are rejected even when the `sqlExpressions` feature flag is on.",
+     "description": "Both branches return false, and the flag check is negated, so the result never depends on `FlagSqlExpressions`. Every `QueryTypeSQL` query read by `ExpressionQueryReader` fails with \"sqlExpressions is not implemented\". The nearby check for `FlagRecoveryThreshold` returns `h.features.IsEnabledGlobally(...)` directly, and this function should do the same.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 194,
+     "title": "enableSqlExpressions always returns false, so SQL expressions are rejected even when the sqlExpressions feature flag is on.",
+     "description": "Both branches return false: the result of the negated `IsEnabledGlobally(FlagSqlExpressions)` check is thrown away. Every `sql` expression query therefore fails in ReadQuery with \"sqlExpressions is not implemented\", whatever the toggle says. The function should return `h.features.IsEnabledGlobally(featuremgmt.FlagSqlExpressions)`.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/expr/reader.go",
+     "line": 195,
+     "title": "enableSqlExpressions always returns false, so the sqlExpressions feature flag has no effect.",
+     "description": "Both branches return false, and the negated `IsEnabledGlobally` result only picks which `return false` runs. Every SQL expression query is rejected even when `FlagSqlExpressions` is on, and the code after the `if !enabled` check in ReadQuery can never run.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.8766666666666666,
+   "p": 0.9006
+  },
+  {
+   "file": "pkg/expr/sql/db.go",
+   "line": 12,
+   "title": "The replacement in-memory DB is a stub that always returns \"not implemented\", so SQL expressions can no longer parse or run.",
+   "description": "The go-duck engine was swapped for a DB whose RunCommands and QueryFramesInto always return errors. As a result, sql.TablesList always fails, NewSQLCommand always returns the 'sql-invalid-sql' BadRequest, and SQLCommand.Execute always fails. SQL expression support that worked before this PR is lost, and the parser tests were changed to t.Skip() instead of being kept passing.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 12,
+     "title": "The replacement in-memory DB is a stub that always returns \"not implemented\", so SQL expressions can no longer parse or run.",
+     "description": "The go-duck engine was swapped for a DB whose RunCommands and QueryFramesInto always return errors. As a result, sql.TablesList always fails, NewSQLCommand always returns the 'sql-invalid-sql' BadRequest, and SQLCommand.Execute always fails. SQL expression support that worked before this PR is lost, and the parser tests were changed to t.Skip() instead of being kept passing.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 245,
+     "title": "The go-duck replacement is a stub that fails every SQL operation",
+     "description": "RunCommands, TablesList and QueryFramesInto all just return \"not implemented\". As a result, sql.TablesList (and so NewSQLCommand) fails for every query with the error sql-invalid-sql, and SQLCommand.Execute always returns an error. SQL expressions that used to run through DuckDB are now broken, which contradicts the PR's stated purpose of adding SQL analytics.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/expr/sql/parser.go",
+     "line": 23,
+     "title": "TablesList now always errors because it runs the stub DB",
+     "description": "TablesList builds a json_serialize_sql command and sends it to the new stub DB, whose RunCommands always returns an error. So table extraction never succeeds, and every SQL expression fails during parsing with a bad-request error.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 16,
+     "title": "Stub DB makes every SQL expression fail on the ungated legacy path with a misleading bad-request error",
+     "description": "RunCommands and QueryFramesInto now always return \"not implemented\", so sql.TablesList always errors and NewSQLCommand reports a BadRequest \"error reading SQL command\" for any valid query. The legacy path in nodes.go (TypeSQL -> UnmarshalSQLCommand) has no feature-flag gate, so users with sqlExpressions enabled get an invalid-SQL error instead of a clear not-implemented/disabled error.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 16,
+     "title": "The stub RunCommands always fails, so TablesList, and with it NewSQLCommand, rejects every SQL query.",
+     "description": "go-duck's RunCommands was replaced by a stub that always returns \"not implemented\". TablesList therefore always fails, and NewSQLCommand returns a BadRequest \"error reading SQL command\" for any non-empty SQL. This also breaks the legacy nodes.go path (UnmarshalSQLCommand), which has no feature-flag check, so SQL expressions that worked before now always fail. That contradicts a PR titled as adding an SQL analytics framework.",
+     "severity": "high",
+     "confidence": 0.65,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 20,
+     "title": "The stub QueryFramesInto always fails, so SQLCommand.Execute never returns query results.",
+     "description": "SQLCommand.Execute now calls sql.DB.QueryFramesInto, which always returns \"not implemented\". Every SQL expression run therefore yields a Results value carrying that error and no data. Before, go-duck ran the query over the input frames and returned a table.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 16,
+     "title": "The stub DB.RunCommands always returns an error, so sql.TablesList and NewSQLCommand now fail for every SQL expression.",
+     "description": "TablesList now calls the local NewInMemoryDB().RunCommands, which always returns \"not implemented\" instead of running json_serialize_sql in DuckDB. As a result, NewSQLCommand always returns a 'sql-invalid-sql' BadRequest. This also breaks the legacy UnmarshalSQLCommand path in nodes.go:160, which never checks the feature flag.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 20,
+     "title": "The stub DB.QueryFramesInto always returns an error, so SQLCommand.Execute can never return results.",
+     "description": "SQLCommand.Execute now calls sql.NewInMemoryDB().QueryFramesInto, which always returns \"not implemented\". Any SQL expression that reaches execution sets rsp.Error and returns no data, where before go-duck actually ran the query over the input frames.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/expr/sql/db.go",
+     "line": 237,
+     "title": "The DB stub that replaces go-duck returns \"not implemented\" from every method, so every SQL expression fails at parse or run time.",
+     "description": "`TablesList` calls `RunCommands`, which now always returns an error. `NewSQLCommand` then always returns the BadRequest \"error reading SQL command\", including on the legacy `UnmarshalSQLCommand` path, which is not behind a feature flag. `QueryFramesInto` also always fails, so a feature that worked before the change stops working for any user who has the flag on.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/expr/sql_command.go",
+     "line": 30,
+     "title": "The legacy rawNode path for SQL expressions is not gated and now always fails with a misleading \"error reading SQL command\" error.",
+     "description": "`UnmarshalSQLCommand` (called from nodes.go for TypeSQL) still calls `sql.TablesList`. That function now always fails because the stub `RunCommands` returns \"not implemented\". The caller turns this into the BadRequest \"error reading SQL command\" and logs \"invalid sql query\", so valid SQL is reported as invalid instead of getting the feature-disabled or not-implemented error used in reader.go.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.39999999999999997,
+   "p": 0.5287
+  }
+ ],
+ "stats": {}
+}

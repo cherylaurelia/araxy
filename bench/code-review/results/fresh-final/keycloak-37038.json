@@ -1,0 +1,218 @@
+{
+ "findings": [
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+   "line": 121,
+   "title": "getGroupIdsWithViewPermission returns authz resource IDs from only the typed all-groups resource instead of group IDs",
+   "description": "Per-group resources created by AdminPermissionsSchema.getOrCreateResource have no type, so findByType(\"Groups\") only yields the all-groups resource; the loop then passes its resource id to hasPermission (which looks it up by name and falls back) and adds groupResource.getId() rather than the group id (resource name). As a result, admins with per-group VIEW_MEMBERS/MANAGE_MEMBERS get an empty set (UsersResource.getUsersCount returns 0 and user search pagination is wrong), and admins with all-groups VIEW_MEMBERS get a bogus id set as UserModel.GROUPS, making user search return no users.",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 121,
+     "title": "getGroupIdsWithViewPermission returns authz resource IDs from only the typed all-groups resource instead of group IDs",
+     "description": "Per-group resources created by AdminPermissionsSchema.getOrCreateResource have no type, so findByType(\"Groups\") only yields the all-groups resource; the loop then passes its resource id to hasPermission (which looks it up by name and falls back) and adds groupResource.getId() rather than the group id (resource name). As a result, admins with per-group VIEW_MEMBERS/MANAGE_MEMBERS get an empty set (UsersResource.getUsersCount returns 0 and user search pagination is wrong), and admins with all-groups VIEW_MEMBERS get a bogus id set as UserModel.GROUPS, making user search return no users.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 123,
+     "title": "getGroupIdsWithViewPermission returns authz resource IDs instead of group IDs, and only ever matches the all-groups type resource.",
+     "description": "Per-group resources made by getOrCreateResource are named after the group ID but get no type. So findByType(\"Groups\") only returns the 'Groups' type resource, and the loop passes resource IDs (not names) to hasPermission and adds them to the result. With an all-groups VIEW_MEMBERS/MANAGE_MEMBERS permission, the set holds the type resource's UUID; it is stored as UserModel.GROUPS, and the JPA user search then filters on a group that does not exist and returns no users. Per-group VIEW_MEMBERS grants are never included at all.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 121,
+     "title": "V2 getGroupIdsWithViewPermission mixes resource IDs with group IDs and searches a type that is never set",
+     "description": "The callback passes groupResource.getId() (the authz resource UUID) to hasPermission, which looks resources up by name (the group id), so the lookup misses and falls back to the all-groups resource; it then also returns resource UUIDs instead of group ids. In addition, AdminPermissionsSchema.getOrCreateResource never sets a type on per-group resources, so findByType(\"Groups\") matches nothing and the set is always empty, making the group-restricted user count return 0 for admins who have view-members on a group.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 122,
+     "title": "getGroupIdsWithViewPermission looks resources up by id and returns resource ids instead of group ids.",
+     "description": "Each per-group resource is named after the group id, but the code passes `groupResource.getId()` to `hasPermission`. That method calls `findByName`, which never matches a resource id, so it always falls back to the all-groups resource. The code then adds the authz resource id (not `getName()`, the group id) to the result. If an all-groups view-members/manage-members permission exists, the 'Groups' resource id is returned as a group id. UsersResource then sets UserModel.GROUPS to that bogus id, so user search and count return no users, even though the admin can view members of every group.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 123,
+     "title": "getGroupIdsWithViewPermission returns authorization resource IDs instead of group IDs and never checks per-group permissions.",
+     "description": "V1 adds the group ID by stripping the prefix from `resource.getName()`. V2 instead adds `groupResource.getId()` and also passes that resource ID to hasPermission, which looks the resource up by name, finds nothing and falls back to the all-groups resource. Per-group resources are created without a type, so `findByType(\"Groups\")` only returns the type resource. The result is that UserModel.GROUPS is either empty or holds the ID of the 'Groups' type resource, and user search/count for admins who have view-members on specific groups returns wrong or empty results.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 123,
+     "title": "`getGroupIdsWithViewPermission` collects authorization resource IDs instead of group IDs.",
+     "description": "In V2 a group's resource name is the group ID, but the loop passes `groupResource.getId()` to `hasPermission` (which looks resources up by name) and also adds `getId()` to the result. Per-group VIEW_MEMBERS/MANAGE_MEMBERS permissions are never matched. Worse, the all-groups type resource's internal ID can be added as a fake group ID, which is then used in UserModel.GROUPS to filter user searches and counts. The result is wrong or empty user lists and counts for admins who can only see users through group membership.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 122,
+     "title": "getGroupIdsWithViewPermission uses the resource's internal ID where it needs the group ID (the resource name).",
+     "description": "Per-group resources are named after the group ID, but here `groupResource.getId()` (the authz resource UUID) is passed to `hasPermission`, whose `findByName` lookup therefore never matches, and the same UUID is added to `granted`. The method returns resource UUIDs instead of group IDs (ClientPermissionsV2 correctly uses `resource.getName()`). Those UUIDs are then used as the `UserModel.GROUPS` filter and in `getUsersCount`, which gives wrong user searches and counts. Also, per-group resources created by `getOrCreateResource` have no type set, so `findByType` only returns the 'Groups' type resource.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.45,
+   "p": 0.6874
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+   "line": 70,
+   "title": "In V2, a read-only VIEW permission on all groups also passes the realm-wide group manage check",
+   "description": "`GroupPermissionsV2.canManage()` returns true when the caller holds either the VIEW or the MANAGE scope on the all-groups resource. `GroupsResource.addTopLevelGroup` relies only on `requireManage()`, so an admin given just the VIEW permission on all groups can create top-level groups. The same admin can also move any existing group to the top level by sending its id in the request. The check should accept only `AdminPermissionsSchema.MANAGE`.",
+   "severity": "high",
+   "confidence": 0.85,
+   "source": "fresh-security",
+   "support": 8,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "In V2, a read-only VIEW permission on all groups also passes the realm-wide group manage check",
+     "description": "`GroupPermissionsV2.canManage()` returns true when the caller holds either the VIEW or the MANAGE scope on the all-groups resource. `GroupsResource.addTopLevelGroup` relies only on `requireManage()`, so an admin given just the VIEW permission on all groups can create top-level groups. The same admin can also move any existing group to the top level by sending its id in the request. The check should accept only `AdminPermissionsSchema.MANAGE`.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-security"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "V2 canManage() also grants access to holders of the 'view' scope, so view-only admins can manage groups.",
+     "description": "canManage() calls hasPermission(null, VIEW, MANAGE). An admin with only an all-groups VIEW permission therefore passes requireManage(), which GroupsResource.addTopLevelGroup uses (line 181), and can create top-level groups. The check should accept only the MANAGE scope.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "GroupPermissionsV2.canManage() grants global manage to holders of the VIEW scope",
+     "description": "canManage() checks the all-groups resource for either VIEW or MANAGE, so an admin who was only given the view scope on all groups passes requireManage(). That lets a view-only admin create top-level groups via GroupsResource.addTopLevelGroup; the check should only accept MANAGE.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "canManage() grants global group management to callers that only have the VIEW scope.",
+     "description": "canManage() returns true when the caller has VIEW or MANAGE on all groups. As a result, an admin given only an all-groups 'view' permission passes requireManage() in GroupsResource.addTopLevelGroup and can create or move top-level groups. canManage(GroupModel) correctly checks MANAGE only.",
+     "severity": "high",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 65,
+     "title": "canManage() lets a view-only all-groups permission act as manage",
+     "description": "canManage() returns true when the caller has the VIEW scope on all groups, not just MANAGE. GroupsResource.addTopLevelGroup calls requireManage(), so an admin granted only view on all groups can create and move top-level groups. This is inconsistent with canManage(GroupModel), which requires MANAGE.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "V2 canManage() treats a VIEW permission on all groups as a manage permission.",
+     "description": "`canManage()` passes `AdminPermissionsSchema.VIEW` along with `MANAGE` to hasPermission. An admin who was only given 'view' on the Groups resource type therefore passes `requireManage()`, so they can create or modify top-level groups. The sibling `canManage(GroupModel)` and `UserPermissionsV2.canManage` check only MANAGE.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "V2 `canManage()` lets a caller who only has the `view` permission on all groups manage groups.",
+     "description": "`canManage()` calls `hasPermission(null, VIEW, MANAGE)`, so an admin granted only VIEW on the all-groups resource passes `requireManage()`. That admin can then create top-level groups and do other group-management operations. Only the MANAGE scope should be accepted here.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 70,
+     "title": "canManage() lets an admin with only the VIEW scope manage groups.",
+     "description": "GroupPermissionsV2.canManage() checks `hasPermission(null, VIEW, MANAGE)`, so an admin who was only given an all-groups `view` permission passes `requireManage()`. That admin can then create top-level groups and perform other global group management. It should check only `AdminPermissionsSchema.MANAGE`, and the interface Javadoc that describes this behaviour should be corrected to match.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.5308
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+   "line": 156,
+   "title": "hasPermission accepts granted scopes from any resource, not only the one being evaluated.",
+   "description": "Unlike the matching hasPermission in `UserPermissionsV2`, this loop does not check `permission.getResourceId().equals(resource.getId())` before matching scopes. Scopes the evaluation returns for a different resource can therefore grant access to the group being checked, which may give view or manage access the admin was not granted for that group.",
+   "severity": "medium",
+   "confidence": 0.45,
+   "source": "fresh-siblings",
+   "support": 4,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 156,
+     "title": "hasPermission accepts granted scopes from any resource, not only the one being evaluated.",
+     "description": "Unlike the matching hasPermission in `UserPermissionsV2`, this loop does not check `permission.getResourceId().equals(resource.getId())` before matching scopes. Scopes the evaluation returns for a different resource can therefore grant access to the group being checked, which may give view or manage access the admin was not granted for that group.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 157,
+     "title": "hasPermission does not check that a granted permission belongs to the resource being evaluated.",
+     "description": "UserPermissionsV2.hasPermission only accepts scopes from permissions whose resourceId matches the evaluated resource. GroupPermissionsV2 accepts a matching scope from any returned permission, so a scope granted on another resource in the evaluation result could authorize the group check.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 156,
+     "title": "V2 group hasPermission does not check that the granted permission belongs to the evaluated resource",
+     "description": "Unlike UserPermissionsV2.hasPermission, the loop accepts a matching scope from any returned Permission without comparing permission.getResourceId() to resource.getId(). If evaluation returns permissions for other resources, a scope granted elsewhere would be treated as granted on this group.",
+     "severity": "low",
+     "confidence": 0.25,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/GroupPermissionsV2.java",
+     "line": 156,
+     "title": "V2 group `hasPermission` does not check that a granted permission belongs to the resource being evaluated.",
+     "description": "`UserPermissionsV2.hasPermission` only accepts permissions whose `getResourceId()` matches the evaluated resource. The group version accepts a matching scope from any returned permission. If the evaluation returns permissions for another resource, the caller can be granted access to a group they were never given rights to.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.3959
+  }
+ ],
+ "stats": {}
+}

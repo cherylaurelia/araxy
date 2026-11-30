@@ -1,0 +1,263 @@
+{
+ "findings": [
+  {
+   "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+   "line": 534,
+   "title": "Debug output is logged at Error level and dumps every ID in each cleanup batch",
+   "description": "Each batch in CleanAnnotations and CleanOrphanedAnnotationTags calls r.log.Error twice (lines 534/537, 554/557, 576/579), including the full `ids` slice, even when nothing is wrong and even when zero rows match. Every cleanup cycle therefore emits several spurious error logs, with payloads up to the batch size in IDs, which pollutes logs and triggers error-based alerting.",
+   "severity": "high",
+   "confidence": 0.9,
+   "source": "fresh-mythos",
+   "support": 8,
+   "members": [
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Debug output is logged at Error level and dumps every ID in each cleanup batch",
+     "description": "Each batch in CleanAnnotations and CleanOrphanedAnnotationTags calls r.log.Error twice (lines 534/537, 554/557, 576/579), including the full `ids` slice, even when nothing is wrong and even when zero rows match. Every cleanup cycle therefore emits several spurious error logs, with payloads up to the batch size in IDs, which pollutes logs and triggers error-based alerting.",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Debug logging is left in at Error level and dumps the full ID list on every batch.",
+     "description": "Every cleanup batch logs two Error-level lines, even when nothing goes wrong. One of them carries the whole `ids` slice, which can hold up to AnnotationCleanupJobBatchSize entries (tens of thousands). With the job running every minute, this floods the error logs and wastes CPU and I/O. The same problem is at lines 537, 554, 557, 576 and 579.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Debug logging at Error level writes every fetched ID list and SQL condition on every batch.",
+     "description": "Each batch of annotation cleanup, by age or by count, logs at Error level twice, and the first message includes the full `ids` slice (up to batch-size entries). It also fires on the final empty batch with err=nil. Every normal cleanup cycle therefore floods the logs with false errors and very large payloads.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 576,
+     "title": "Orphaned-tag cleanup also logs every batch, including all tag IDs, at Error level.",
+     "description": "`CleanOrphanedAnnotationTags` calls `r.log.Error` twice per batch, the first time with the full list of tag IDs, even when nothing went wrong. Normal operation therefore produces Error-level log noise that can be very large.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Debug logging left in at Error level dumps every batch's full ID list during normal cleanup.",
+     "description": "Each cleanup batch (by time at 534/537, by count at 554/557, tags at 576/579) logs at Error level, even when nothing failed, and includes the whole `ids` slice and the SQL condition. With the default batch size of 100, every cleanup cycle writes many large Error entries, which floods logs and sets off error-based alerting. Since the scheduler now runs every minute, this happens all the time.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Leftover debug logging writes every cleanup batch, with the full list of IDs, at Error level.",
+     "description": "Each batch in CleanAnnotations (lines 534, 537, 554, 557) and CleanOrphanedAnnotationTags (576, 579) calls r.log.Error, even when nothing is found and err is nil. Every cleanup run therefore emits several false error entries, and each one can carry up to batch-size IDs (thousands of them). This floods the error logs and triggers alerts, and it gets worse now that the job runs every minute.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Leftover debug logging writes every cleanup batch, with its full list of IDs, at Error level.",
+     "description": "Each batch of time-based, count-based and orphaned-tag cleanup logs at Error level twice (lines 534/537, 554/557, 576/579), including the complete list of up to AnnotationCleanupJobBatchSize IDs. Error logs fill with false alerts and can grow very large on every cleanup cycle, even when nothing went wrong.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Leftover debug logging writes every deleted annotation and tag ID, plus the raw SQL condition, at Error level on every cleanup batch.",
+     "description": "Each batch of CleanAnnotations and CleanOrphanedAnnotationTags logs the full ID list (up to the batch size, e.g. tens of thousands of IDs) at Error level, and the cleanup job now runs every minute. Any user who can create annotations, including through the API or alert state changes, can therefore drive large Error-level log volume. That floods log storage and alerting and hides real errors; these logs should be Debug level or removed.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-security"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 534,
+     "title": "Routine per-batch diagnostics are logged at Error level and include the full list of IDs.",
+     "description": "`r.log.Error` runs twice for every batch, even when nothing fails, so normal cleanup floods the error logs. Each entry carries up to `AnnotationCleanupJobBatchSize` IDs, which can be tens of thousands. These look like leftover debug statements and should be `Debug`, without the full ID slice.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 554,
+     "title": "The count-based cleanup also logs routine batch information at Error level.",
+     "description": "The \"Annotations to clean by count\" and \"cleaned annotations by count\" lines use `r.log.Error` on the success path and include the full ID list. Every cleanup cycle therefore produces spurious error logs.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 576,
+     "title": "Orphaned-tag cleanup logs every batch at Error level.",
+     "description": "The \"Tags to clean\" and \"cleaned tags\" lines use `r.log.Error` even when the batch succeeds, and dump every tag ID. This adds error-level noise on every cleanup run.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.8166666666666668,
+   "p": 0.8879
+  },
+  {
+   "file": "pkg/services/cleanup/cleanup.go",
+   "line": 77,
+   "title": "Cleanup interval cut from 10 minutes to 1 minute, but the per-run timeout is still 9 minutes.",
+   "description": "The ticker now fires every minute. That runs every cleanup job (snapshots, dashboard versions, images, annotations, invites, short URLs, query history) ten times as often, which adds DB load and doesn't fit the 9-minute timeout that was sized for a 10-minute interval. A long run now goes straight into the next one with no gap, and this looks like a debugging change committed by mistake.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "Cleanup interval cut from 10 minutes to 1 minute, but the per-run timeout is still 9 minutes.",
+     "description": "The ticker now fires every minute. That runs every cleanup job (snapshots, dashboard versions, images, annotations, invites, short URLs, query history) ten times as often, which adds DB load and doesn't fit the 9-minute timeout that was sized for a 10-minute interval. A long run now goes straight into the next one with no gap, and this looks like a debugging change committed by mistake.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "The cleanup ticker went from 10 minutes to 1 minute, which looks like a leftover debug change.",
+     "description": "Every cleanup job (snapshots, dashboard versions, images, annotations, invites, short URLs, query history) now runs ten times as often, putting much more load on the database. The 1-minute interval also no longer fits the 9-minute per-run timeout in clean(), which was sized for a 10-minute cycle.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "Cleanup ticker reduced from 10 minutes to 1 minute while each run still has a 9-minute timeout",
+     "description": "All cleanup jobs (snapshots, dashboard versions, annotations, query history, etc.) now run every minute instead of every 10, multiplying database load by ten. Because clean() may take up to 9 minutes, a slow run is followed immediately by the next one, so cleanup can run nearly continuously; combined with the Error-level logging in the annotation cleaner it also spams logs every minute.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "The cleanup ticker interval was changed from 10 minutes to 1 minute, which looks like a leftover debugging change.",
+     "description": "Every cleanup job (snapshots, dashboard versions, images, annotations, invites, short URLs, query history) now runs ten times as often against the database, but each run still has a 9-minute timeout that was sized for the 10-minute interval. Nothing in the PR's purpose (making annotation deletes avoid deadlocks) calls for this, and it adds steady DB load, which works against the PR's own aim of better performance.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "The cleanup ticker interval drops from 10 minutes to 1 minute, but the 9-minute job timeout stays the same.",
+     "description": "All cleanup jobs (snapshots, dashboard versions, images, annotations, short URLs, query history) now run ten times as often, which multiplies the database load. That works against the goal of a performance PR. The 9-minute timeout in clean() was sized for the 10-minute interval, so a slow run now overlaps several ticks and the next run starts as soon as the previous one ends.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "The cleanup ticker interval drops from 10 minutes to 1 minute even though the job timeout is still 9 minutes.",
+     "description": "Every cleanup job (temp files, snapshots, dashboard versions, images, annotations, invites, short URLs, query history) now runs ten times as often, which adds database load instead of reducing it. The 9-minute per-run timeout was sized for the old 10-minute cycle, so a slow run now overlaps the next tick almost continuously.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/services/cleanup/cleanup.go",
+     "line": 77,
+     "title": "The cleanup ticker interval was changed from 10 minutes to 1 minute, which looks like a debugging leftover.",
+     "description": "Every cleanup job (snapshots, dashboard versions, images, annotations, etc.) now runs ten times as often, which puts more load on the database. The interval also no longer matches the 9-minute per-run timeout in `clean()`, which was sized for a 10-minute cycle. Nothing in the PR explains or tests this change.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.7666666666666666,
+   "p": 0.7861
+  },
+  {
+   "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+   "line": 615,
+   "title": "Parameterised DELETE has no upper bound on placeholders for MySQL/Postgres",
+   "description": "For non-SQLite databases one bind parameter is emitted per ID, sized by the user-configurable AnnotationCleanupJobBatchSize. A batch size above 65535 exceeds the Postgres/MySQL prepared-statement parameter limit, so the DELETE fails every cycle and cleanup never makes progress, whereas the old single-statement sub-query had no such limit.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-mythos",
+   "support": 6,
+   "members": [
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 615,
+     "title": "Parameterised DELETE has no upper bound on placeholders for MySQL/Postgres",
+     "description": "For non-SQLite databases one bind parameter is emitted per ID, sized by the user-configurable AnnotationCleanupJobBatchSize. A batch size above 65535 exceeds the Postgres/MySQL prepared-statement parameter limit, so the DELETE fails every cycle and cleanup never makes progress, whereas the old single-statement sub-query had no such limit.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 615,
+     "title": "Large batch sizes on MySQL or Postgres go past the driver's limit on bind parameters.",
+     "description": "Inlining the IDs only happens on SQLite. On MySQL and Postgres the DELETE uses one placeholder per ID, and both have a 65535-parameter limit per statement. If cleanupjob_batchsize is set above that, every delete fails. The old single-statement queries had no such limit.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 608,
+     "title": "Only SQLite gets a fallback for the bound-parameter limit, so large batch sizes now fail on MySQL and Postgres.",
+     "description": "The old code ran a single DELETE with a subquery and no bound parameters. The new code binds one parameter per ID on every database except SQLite with batch size >999. If `cleanupjob_batchsize` is above 65535, MySQL and Postgres reject the DELETE because of their placeholder limits, and annotation cleanup fails every cycle.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 614,
+     "title": "On non-SQLite databases a large configured batch size goes over the driver's bind-parameter limit.",
+     "description": "Outside SQLite, deleteByIDs always uses one `?` placeholder per ID. If `cleanupjob_batchsize` is set above 65535, the DELETE fails on MySQL and PostgreSQL, which cap prepared statements at 65535 parameters. The old single-statement subquery had no such limit, so those configurations now fail on every cleanup cycle.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 615,
+     "title": "On non-SQLite databases, the batch size is used as the number of bind parameters with no upper bound.",
+     "description": "The old queries used a subquery with LIMIT and no bind parameters. The new code sends one placeholder per ID, so on Postgres or MySQL a configured cleanupjob_batchsize above 65535 exceeds the driver's placeholder limit. Every delete batch then fails and annotation cleanup stops working.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/services/annotations/annotationsimpl/xorm_store.go",
+     "line": 608,
+     "title": "Bound parameters are capped only for SQLite, so very large batch sizes break the delete on other databases.",
+     "description": "On Postgres and MySQL every ID becomes a bound placeholder. If AnnotationCleanupJobBatchSize is above 65535, the DELETE exceeds the driver's limit on prepared-statement parameters and the cleanup fails every cycle, whereas the old single-statement subquery delete handled any batch size.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.21666666666666667,
+   "p": 0.3007
+  }
+ ],
+ "stats": {}
+}

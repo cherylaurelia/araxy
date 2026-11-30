@@ -1,0 +1,273 @@
+{
+ "findings": [
+  {
+   "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+   "line": 92,
+   "title": "The deleteCache mutation does not invalidate the connectedCalendars query, so the old cache status stays on screen.",
+   "description": "The disconnect mutation in this component, and in DisconnectIntegration, invalidates `utils.viewer.calendars.connectedCalendars` in onSettled. deleteCache only calls the optional `onSuccess` (`props.onChanged`, which is often undefined), so after a successful delete the dropdown still shows 'Last updated \u2026' and the 'Delete cached data' action until the page is reloaded.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-siblings",
+   "support": 5,
+   "members": [
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 92,
+     "title": "The deleteCache mutation does not invalidate the connectedCalendars query, so the old cache status stays on screen.",
+     "description": "The disconnect mutation in this component, and in DisconnectIntegration, invalidates `utils.viewer.calendars.connectedCalendars` in onSettled. deleteCache only calls the optional `onSuccess` (`props.onChanged`, which is often undefined), so after a successful delete the dropdown still shows 'Last updated \u2026' and the 'Delete cached data' action until the page is reloaded.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 95,
+     "title": "After deleting the cache, the connectedCalendars query is never invalidated, so the UI keeps showing the old cache status.",
+     "description": "The deleteCache `onSuccess` only calls the optional `onSuccess` prop, which is usually undefined on the settings page. It does not invalidate `utils.viewer.calendars.connectedCalendars`, so `cacheUpdatedAt` stays set and the dropdown keeps showing the old 'Last updated' time and the delete action until a manual refetch. The disconnect mutation in the same file does invalidate this query.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 95,
+     "title": "Deleting the cache does not invalidate the connectedCalendars query, so the UI keeps showing the old cache status.",
+     "description": "The deleteCache mutation's onSuccess only calls the optional `onSuccess` prop. EventAdvancedTab does not pass `onChanged` to SelectedCalendarsSettingsWebWrapper, so `connectedCalendars` is never refetched there. After a successful delete, the dropdown still shows 'Last updated \u2026' and offers to delete a cache that no longer exists. The disconnect mutation in the same file does invalidate this query, but the delete-cache mutation does not.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 95,
+     "title": "The cache-status timestamp stays on screen after the cache is deleted.",
+     "description": "The deleteCache mutation's onSuccess only shows a toast and calls the optional `onSuccess` prop. That prop is the parent's `props.onChanged`, which is often undefined and does not refetch `viewer.calendars.connectedCalendars`. So after a successful delete, the dropdown keeps showing the old \"Last updated\" time and the delete option until the page reloads. The disconnect mutation invalidates the query in onSettled, but the delete mutation does not.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 94,
+     "title": "Deleting the cache does not invalidate the `connectedCalendars` query, so the stale 'Last updated' timestamp stays on screen.",
+     "description": "`deleteCacheMutation` only calls the optional `onSuccess` prop. Where it is not passed (for example `EventAdvancedTab` renders the wrapper without `onChanged`), the menu keeps showing the old cache status and 'Delete cached data' after a successful delete. The disconnect mutation handles this with `utils.viewer.calendars.connectedCalendars.invalidate()`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4000000000000001,
+   "p": 0.6208
+  },
+  {
+   "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+   "line": 139,
+   "title": "The cache timestamp is always formatted with a hard-coded `en-US` locale.",
+   "description": "`new Intl.DateTimeFormat(\"en-US\", ...)` ignores the user's locale from `useLocale`, so non-English users see US-style dates (M/D/YY, 12-hour) inside a translated string.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-details",
+   "support": 4,
+   "members": [
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 139,
+     "title": "The cache timestamp is always formatted with a hard-coded `en-US` locale.",
+     "description": "`new Intl.DateTimeFormat(\"en-US\", ...)` ignores the user's locale from `useLocale`, so non-English users see US-style dates (M/D/YY, 12-hour) inside a translated string.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 139,
+     "title": "The cache timestamp is always formatted with a hard-coded en-US locale.",
+     "description": "`new Intl.DateTimeFormat(\"en-US\", ...)` ignores the user's locale and time preferences, so non-US users see dates in US month/day order inside an otherwise translated string.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 89,
+     "title": "Cache timestamp is formatted with a hardcoded en-US locale",
+     "description": "The 'Last updated' timestamp always uses Intl.DateTimeFormat(\"en-US\"), so users in other locales see US-style M/D/YY 12-hour dates inside otherwise translated UI, which is ambiguous for day/month order.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/apps/components/CredentialActionsDropdown.tsx",
+     "line": 139,
+     "title": "The cache timestamp is always formatted with the en-US locale.",
+     "description": "The 'Last updated' timestamp is formatted with `Intl.DateTimeFormat(\"en-US\")`, which ignores the user's locale even though the surrounding text is translated. Non-US users therefore see US-style dates such as 7/15/25.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.4000000000000001,
+   "p": 0.4708
+  },
+  {
+   "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+   "line": 1024,
+   "title": "Calling updateMany with an empty data object does not bump SelectedCalendar.updatedAt, so the new 'touch' call does nothing.",
+   "description": "Prisma only adds `@updatedAt` columns when the update args are non-empty. When `data` is `{}`, `updateManyByCredentialId(this.credential.id, {})` runs no UPDATE (or returns count 0), so SelectedCalendar.updatedAt is never refreshed after the cache is repopulated. The intended updatedAt refresh needs an explicit `{ updatedAt: new Date() }`.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-contracts",
+   "support": 6,
+   "members": [
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "Calling updateMany with an empty data object does not bump SelectedCalendar.updatedAt, so the new 'touch' call does nothing.",
+     "description": "Prisma only adds `@updatedAt` columns when the update args are non-empty. When `data` is `{}`, `updateManyByCredentialId(this.credential.id, {})` runs no UPDATE (or returns count 0), so SelectedCalendar.updatedAt is never refreshed after the cache is repopulated. The intended updatedAt refresh needs an explicit `{ updatedAt: new Date() }`.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "updateMany with empty `data` doesn't bump SelectedCalendar.updatedAt.",
+     "description": "Prisma only fills in `@updatedAt` fields when the update has at least one field to write. Calling `updateManyByCredentialId(this.credential.id, {})` therefore changes nothing (or writes nothing), so the timestamp the comment says is refreshed never moves. To actually touch the rows, set the field explicitly, e.g. `{ updatedAt: new Date() }`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "Calling updateMany with empty data does not change SelectedCalendar.updatedAt.",
+     "description": "Prisma only adds `@updatedAt` fields when an update has other fields to write. Its engine skips an `updateMany` with `data: {}`, so no SQL runs and `SelectedCalendar.updatedAt` never moves after a cache refresh. The bump the comment describes has no effect; the `updatedAt` field has to be set explicitly (e.g. `{ updatedAt: new Date() }`).",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "Calling updateMany with an empty data object probably never updates SelectedCalendar.updatedAt.",
+     "description": "Prisma only fills in `@updatedAt` fields when the update has at least one other field. With `data: {}` the query engine skips the write and returns a count of 0, so this 'touch' after a cache refresh likely does nothing and SelectedCalendar.updatedAt stays stale. Set `updatedAt: new Date()` explicitly, as the other update helpers in SelectedCalendarRepository pass concrete fields.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "Calling updateMany with empty data most likely leaves SelectedCalendar.updatedAt unchanged.",
+     "description": "The code calls `SelectedCalendarRepository.updateManyByCredentialId(this.credential.id, {})` and expects Prisma's `@updatedAt` to bump the timestamp. Prisma appears to skip or no-op an update when no fields are set, so `updatedAt` is probably never refreshed after the cache is filled, and the comment's promise is not kept. The fix is to set `updatedAt: new Date()` explicitly.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "`updateMany` with an empty `data` object does not change `SelectedCalendar.updatedAt`.",
+     "description": "Prisma's query engine only sets `@updatedAt` when the update has at least one field, so `updateManyByCredentialId(id, {})` runs as a no-op and leaves the timestamp the comment promises to bump unchanged. The UI also reads `CalendarCache.updatedAt`, not this field, so this extra query per cache refresh does nothing useful.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3564
+  },
+  {
+   "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+   "line": 519,
+   "title": "A missing or unauthorized credential returns a generic server error instead of a TRPC error.",
+   "description": "When the credential is not found or does not belong to the user, the handler throws a plain `Error`. tRPC turns that into INTERNAL_SERVER_ERROR (500) instead of NOT_FOUND or FORBIDDEN, so an access-denied case is reported as a server fault.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-behaviour",
+   "support": 6,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 519,
+     "title": "A missing or unauthorized credential returns a generic server error instead of a TRPC error.",
+     "description": "When the credential is not found or does not belong to the user, the handler throws a plain `Error`. tRPC turns that into INTERNAL_SERVER_ERROR (500) instead of NOT_FOUND or FORBIDDEN, so an access-denied case is reported as a server fault.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 25,
+     "title": "A missing or unauthorized credential throws a plain Error, which tRPC returns as a 500.",
+     "description": "`throw new Error(...)` reaches the client as INTERNAL_SERVER_ERROR instead of NOT_FOUND/FORBIDDEN. That breaks the error contract and makes an access-denied case look like a server crash in logs and monitoring. It should throw a `TRPCError` with the right code.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 25,
+     "title": "Access-denied path throws a plain Error instead of a TRPCError",
+     "description": "When the credential is not found or not owned by the user, a generic Error is thrown, which tRPC surfaces as a 500 INTERNAL_SERVER_ERROR rather than NOT_FOUND/FORBIDDEN. Clients and monitoring see a server fault for what is an authorization failure.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 19,
+     "title": "The access-denied path throws a plain Error instead of a TRPCError, so it becomes a 500 Internal Server Error.",
+     "description": "Sibling handlers such as setDestinationCalendar throw `TRPCError` with BAD_REQUEST or UNAUTHORIZED codes. Throwing a bare `Error` when the credential is missing or belongs to someone else returns INTERNAL_SERVER_ERROR and is logged as a server fault rather than a client authorization or not-found error.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 25,
+     "title": "A missing or unauthorized credential produces a generic 500 error instead of a proper tRPC error.",
+     "description": "When the credential doesn't belong to the user, the handler throws a plain `Error`, which tRPC reports as INTERNAL_SERVER_ERROR. It should throw a `TRPCError` with NOT_FOUND or FORBIDDEN so that a bad request is not counted and logged as a server failure.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/calendars/deleteCache.handler.ts",
+     "line": 19,
+     "title": "An unknown or unauthorized credential throws a plain `Error`, so tRPC returns a 500 instead of a 404 or 403.",
+     "description": "A generic `Error` from a tRPC handler becomes INTERNAL_SERVER_ERROR. The handler should throw `new TRPCError({ code: \"NOT_FOUND\" | \"FORBIDDEN\" })` like the other handlers do.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3484
+  },
+  {
+   "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+   "line": 1024,
+   "title": "Empty updateMany on SelectedCalendar after every cache refresh is a wasteful write that the feature never reads",
+   "description": "Every Google webhook / cache refresh now runs an updateMany with empty data over all SelectedCalendar rows of the credential, relying on the implicit @updatedAt side effect. The UI reads CalendarCache.updatedAt, not SelectedCalendar.updatedAt, so this is pure write amplification on a hot path. It matches nothing for in-memory delegation credentials (negative id), and a failure here makes the webhook fail even though the cache was already set.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-mythos",
+   "support": 1,
+   "members": [
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 1024,
+     "title": "Empty updateMany on SelectedCalendar after every cache refresh is a wasteful write that the feature never reads",
+     "description": "Every Google webhook / cache refresh now runs an updateMany with empty data over all SelectedCalendar rows of the credential, relying on the implicit @updatedAt side effect. The UI reads CalendarCache.updatedAt, not SelectedCalendar.updatedAt, so this is pure write amplification on a hot path. It matches nothing for in-memory delegation credentials (negative id), and a failure here makes the webhook fail even though the cache was already set.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.3178
+  }
+ ],
+ "stats": {}
+}

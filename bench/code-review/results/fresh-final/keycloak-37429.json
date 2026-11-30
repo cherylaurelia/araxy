@@ -1,0 +1,458 @@
+{
+ "findings": [
+  {
+   "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+   "line": 101,
+   "title": "The Lithuanian totpStep1 was replaced with an Italian sentence.",
+   "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian, so Lithuanian users of the account TOTP setup page see Italian text. The same Italian string was also put into `login/messages/messages_lt.properties` (loginTotpStep1, line 71).",
+   "severity": "low",
+   "confidence": 0.9,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "The Lithuanian totpStep1 was replaced with an Italian sentence.",
+     "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian, so Lithuanian users of the account TOTP setup page see Italian text. The same Italian string was also put into `login/messages/messages_lt.properties` (loginTotpStep1, line 71).",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "Lithuanian totpStep1 replaced with an Italian sentence.",
+     "description": "The new value `Installa una delle seguenti applicazioni sul tuo cellulare:` is Italian, so Lithuanian users get Italian text on the OTP setup page; the same wrong text was put into login/messages_lt.properties loginTotpStep1.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "Lithuanian totpStep1 replaced with Italian text",
+     "description": "The Lithuanian translation is replaced by the Italian sentence \"Installa una delle seguenti applicazioni sul tuo cellulare:\". Lithuanian users will see Italian in the TOTP setup step of the account theme.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "The Lithuanian account `totpStep1` was replaced with an Italian sentence.",
+     "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian. Lithuanian users of the account console will see Italian text in the OTP setup steps.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "The Lithuanian `totpStep1` was replaced with Italian text.",
+     "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian, so Lithuanian users now see an Italian instruction in the OTP setup step.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "Lithuanian totpStep1 was replaced with an Italian sentence.",
+     "description": "`Installa una delle seguenti applicazioni sul tuo cellulare:` is Italian (copied from messages_it), so Lithuanian users of the account console see Italian text in the OTP setup step.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_lt.properties",
+     "line": 101,
+     "title": "The Lithuanian `totpStep1` was replaced with Italian text.",
+     "description": "\"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian and looks copy-pasted from messages_it. Lithuanian users will see an Italian sentence in the account TOTP setup.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6,
+   "p": 0.7852
+  },
+  {
+   "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+   "line": 71,
+   "title": "The Lithuanian `loginTotpStep1` was replaced with Italian text.",
+   "description": "The login OTP configuration page (login-config-totp.ftl) shows this message to Lithuanian users. It is now the Italian sentence \"Installa una delle seguenti applicazioni sul tuo cellulare:\" instead of a Lithuanian one.",
+   "severity": "low",
+   "confidence": 0.9,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "The Lithuanian `loginTotpStep1` was replaced with Italian text.",
+     "description": "The login OTP configuration page (login-config-totp.ftl) shows this message to Lithuanian users. It is now the Italian sentence \"Installa una delle seguenti applicazioni sul tuo cellulare:\" instead of a Lithuanian one.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "Lithuanian loginTotpStep1 replaced with an Italian sentence.",
+     "description": "loginTotpStep1 now reads `Installa una delle seguenti applicazioni sul tuo cellulare:` (Italian) in the Lithuanian login bundle, so Lithuanian users see Italian on the login OTP setup screen.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "Lithuanian loginTotpStep1 replaced with Italian text",
+     "description": "The Lithuanian login-theme string is replaced with Italian (\"Installa una delle seguenti applicazioni sul tuo cellulare:\"). Lithuanian users get an Italian instruction during OTP setup at login.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "The Lithuanian login `loginTotpStep1` was replaced with an Italian sentence.",
+     "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian. Lithuanian users will see Italian on the OTP configuration login page.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "Lithuanian loginTotpStep1 was replaced with an Italian sentence.",
+     "description": "The login theme's Lithuanian OTP setup instruction now reads in Italian (`Installa una delle seguenti applicazioni...`) instead of Lithuanian.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "The Lithuanian loginTotpStep1 was replaced with an Italian sentence.",
+     "description": "loginTotpStep1 in the Lithuanian login bundle now reads \"Installa una delle seguenti applicazioni sul tuo cellulare:\" (Italian). Lithuanian users see a foreign-language instruction on the OTP setup screen.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/login/messages/messages_lt.properties",
+     "line": 71,
+     "title": "The Lithuanian `loginTotpStep1` was replaced with Italian text.",
+     "description": "The new value \"Installa una delle seguenti applicazioni sul tuo cellulare:\" is Italian, not Lithuanian. Lithuanian users see it on the login OTP setup page.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5833333333333334,
+   "p": 0.6718
+  },
+  {
+   "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+   "line": 112,
+   "title": "The Simplified Chinese `totpStep1` was replaced with Traditional Chinese (zh_TW-style) text.",
+   "description": "The new value \"\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a\" uses Traditional characters (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f), so zh_CN users get a Traditional Chinese string, unlike the rest of the file and the login equivalent \"\u5728\u60a8\u7684\u79fb\u52a8\u8bbe\u5907\u4e2d\u5b89\u88c5\u4ee5\u4e0b\u4efb\u610f\u4e00\u4e2a\u5e94\u7528\uff1a\".",
+   "severity": "low",
+   "confidence": 0.7,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "The Simplified Chinese `totpStep1` was replaced with Traditional Chinese (zh_TW-style) text.",
+     "description": "The new value \"\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a\" uses Traditional characters (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f), so zh_CN users get a Traditional Chinese string, unlike the rest of the file and the login equivalent \"\u5728\u60a8\u7684\u79fb\u52a8\u8bbe\u5907\u4e2d\u5b89\u88c5\u4ee5\u4e0b\u4efb\u610f\u4e00\u4e2a\u5e94\u7528\uff1a\".",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "Simplified Chinese totpStep1 replaced with Traditional Chinese text.",
+     "description": "The new value `\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a` uses Traditional characters (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f), which is wrong for the zh_CN (Simplified) bundle.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "Simplified Chinese totpStep1 replaced with Traditional Chinese text",
+     "description": "The zh_CN value now uses Traditional characters and Taiwan wording (\u624b\u6a5f, \u5b89\u88dd, \u61c9\u7528\u7a0b\u5f0f), unlike the rest of the file and the zh_CN login equivalent. Simplified Chinese users see a wrong-locale string in the TOTP setup step.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "The Simplified Chinese `totpStep1` was replaced with Traditional Chinese text.",
+     "description": "The new value \"\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a\" uses Traditional characters (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f), apparently copied from zh_TW, in the zh_CN bundle. That is inconsistent with the rest of the Simplified Chinese file.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "Simplified Chinese totpStep1 was replaced with Traditional Chinese text.",
+     "description": "`\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a` uses Traditional characters (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f) in the zh_CN bundle, unlike the rest of the file and the login zh_CN equivalent (`\u5728\u60a8\u7684\u79fb\u52a8\u8bbe\u5907\u4e2d\u5b89\u88c5\u4ee5\u4e0b\u4efb\u610f\u4e00\u4e2a\u5e94\u7528\uff1a`).",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "The Simplified Chinese totpStep1 was replaced with Traditional Chinese text.",
+     "description": "The new zh_CN value \"\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a\" uses Traditional characters and Taiwanese wording (\u624b\u6a5f, \u61c9\u7528\u7a0b\u5f0f), unlike the rest of the zh_CN bundle. Simplified Chinese users get inconsistent Traditional text, while the login bundle uses the Simplified form (\u5728\u60a8\u7684\u79fb\u52a8\u8bbe\u5907\u4e2d\u5b89\u88c5\u4ee5\u4e0b\u4efb\u610f\u4e00\u4e2a\u5e94\u7528).",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "themes/src/main/resources-community/theme/base/account/messages/messages_zh_CN.properties",
+     "line": 112,
+     "title": "The Simplified Chinese `totpStep1` was replaced with a Traditional Chinese string.",
+     "description": "\"\u5728\u60a8\u7684\u624b\u6a5f\u4e0a\u5b89\u88dd\u4ee5\u4e0b\u61c9\u7528\u7a0b\u5f0f\u4e4b\u4e00\uff1a\" uses Traditional characters and Taiwanese wording (\u624b\u6a5f, \u5b89\u88dd, \u61c9\u7528\u7a0b\u5f0f) in the zh_CN bundle. The rest of the bundle, including `loginTotpStep1` (\"\u5728\u60a8\u7684\u79fb\u52a8\u8bbe\u5907\u4e2d\u5b89\u88c5\u4ee5\u4e0b\u4efb\u610f\u4e00\u4e2a\u5e94\u7528\uff1a\"), is Simplified Chinese.",
+     "severity": "low",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.55,
+   "p": 0.6063
+  },
+  {
+   "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+   "line": 3138,
+   "title": "The admin console message was switched from i18next `{{n}}` placeholders to Java MessageFormat `{n}`/`choice` syntax, which i18next cannot read.",
+   "description": "ThemeResource.getLocalizationTexts sends the bundle to the admin UI unchanged, and ui-shared/user-profile/utils.ts formats it with i18next `t(key, {...params})`, which only fills in `{{0}}`-style placeholders. When the multivalued validator fails, the admin console now shows the raw text \"Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.\" instead of the attribute name and limits.",
+   "severity": "medium",
+   "confidence": 0.85,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "The admin console message was switched from i18next `{{n}}` placeholders to Java MessageFormat `{n}`/`choice` syntax, which i18next cannot read.",
+     "description": "ThemeResource.getLocalizationTexts sends the bundle to the admin UI unchanged, and ui-shared/user-profile/utils.ts formats it with i18next `t(key, {...params})`, which only fills in `{{0}}`-style placeholders. When the multivalued validator fails, the admin console now shows the raw text \"Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.\" instead of the attribute name and limits.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "Admin UI message switched from i18next `{{n}}` placeholders to Java MessageFormat syntax, which i18next does not interpolate.",
+     "description": "The admin UI translates server validation errors client-side with i18next (default `{{ }}` interpolation, no custom prefix in i18n.ts, no server-side conversion), so the literal text `Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.` is shown to users. The `{{0}}` form used before (and still used by the other admin-ui locales) should be kept.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "Admin UI message switched from i18next {{n}} placeholders to single-brace {n}",
+     "description": "Same regression as in the account UI: the admin console uses i18next `{{n}}` interpolation, so `{0}`/`{1}`/`{2}` and the `{2,choice,...}` block are no longer substituted. The error is displayed with raw placeholder text instead of the attribute name and limits.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "The admin UI English message was switched to Java MessageFormat `{n}`/choice syntax, which i18next cannot interpolate.",
+     "description": "The admin console also renders user-profile validation errors with i18next, so `{0}`, `{1}`, `{2}` and the `{2,choice,...}` pattern are shown literally. The admin UI's es and pl translations still use `{{0}}`, which shows that format is the one that works here.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "error-invalid-multivalued-size switched to MessageFormat `{0}`/choice syntax in an i18next bundle, so placeholders are no longer interpolated.",
+     "description": "The admin UI renders server validation errors via i18next `t(key, {0:..,1:..})` (ui-shared setUserProfileServerError), which only interpolates `{{0}}`; all sibling keys and the other locales still use `{{n}}`. Users will see the literal text `Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.`",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "The admin console message now uses Java MessageFormat syntax, which i18next cannot read.",
+     "description": "The admin UI translates messages with i18next (`{{0}}` interpolation; see `js/apps/admin-ui/src/i18n/i18n.ts`), as every sibling error-* key in this file does. Changing `{{0}}`/`{{1}}`/`{{2}}` to `{0}` and adding `{2,choice,...}` means the console shows the raw text \"Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.\" whenever the multivalued-size validation fails.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "js/apps/admin-ui/maven-resources/theme/keycloak.v2/admin/messages/messages_en.properties",
+     "line": 3138,
+     "title": "The admin UI message now uses Java MessageFormat placeholders, but the admin UI translates with i18next.",
+     "description": "The admin UI uses i18next's default `{{0}}` interpolation; every other `error-*` key in this file uses `{{0}}`. With `{0}` and `{2,choice,...}`, users will see the literal text `Attribute {0} must have at least {1} ... {2,choice,0#values|1#value|1<values}` instead of the attribute name and numbers.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4666666666666666,
+   "p": 0.5178
+  },
+  {
+   "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+   "line": 188,
+   "title": "The account UI English message was switched from i18next `{{n}}` placeholders to Java MessageFormat syntax, so it no longer interpolates.",
+   "description": "The account UI translates server validation errors with i18next (`setUserProfileServerError` calls `t(key, {...params})`), and i18next only replaces `{{0}}`-style placeholders. After this change the user sees the literal text \"Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.\" in place of the real attribute name and limits. The other account-ui locales still use `{{0}}`.",
+   "severity": "high",
+   "confidence": 0.85,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "The account UI English message was switched from i18next `{{n}}` placeholders to Java MessageFormat syntax, so it no longer interpolates.",
+     "description": "The account UI translates server validation errors with i18next (`setUserProfileServerError` calls `t(key, {...params})`), and i18next only replaces `{{0}}`-style placeholders. After this change the user sees the literal text \"Attribute {0} must have at least {1} and at most {2} {2,choice,0#values|1#value|1<values}.\" in place of the real attribute name and limits. The other account-ui locales still use `{{0}}`.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "Account UI message converted to MessageFormat `{0}`/choice syntax that i18next cannot render.",
+     "description": "setUserProfileServerError passes params as `{0:...,1:...}` to i18next `t()`, which only substitutes `{{0}}`; with this change English account-console users see the raw `{0}`, `{1}` and `{2,choice,...}` text in the multivalued-size validation error.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "Account UI message switched from i18next {{n}} placeholders to single-brace {n}",
+     "description": "The account UI renders messages with i18next, which interpolates `{{0}}`-style placeholders (every other locale of this key still uses them). With `{0}`, `{1}`, `{2}` and a raw `{2,choice,...}` block, nothing is substituted and users see the literal placeholders and choice syntax in the validation error.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "The account console message now uses MessageFormat `{n}` and `choice` syntax, which the i18next-based account UI does not interpolate.",
+     "description": "The account UI shows user-profile validation errors with i18next using the server params. With `{0}` and `{2,choice,...}` instead of `{{0}}`, English users see the literal placeholders and choice pattern when the multivalued-size validation fails. Other locales (ca, es, fr, ...) still use `{{n}}` and work, so only English is broken.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "Account UI error-invalid-multivalued-size now uses `{0}` and Java choice format, which i18next cannot render.",
+     "description": "Account UI uses i18next with default `{{ }}` interpolation (neighbouring keys like error-invalid-length use `{{0}}`), so the attribute name and bounds are not substituted and the raw `{2,choice,...}` expression is displayed to end users.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "The account console message now uses MessageFormat placeholders and choice syntax, which i18next does not interpolate.",
+     "description": "The account-ui bundle is consumed by i18next with `{{n}}` placeholders, and the neighbouring keys (lines 27, 90, 140) and the community translations still use them. After this change, users who hit the multivalued-size error see unreplaced `{0}`/`{1}`/`{2}` and the literal `{2,choice,...}` text.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "js/apps/account-ui/maven-resources/theme/keycloak.v3/account/messages/messages_en.properties",
+     "line": 188,
+     "title": "The account UI message now uses MessageFormat `{0}` and choice syntax, which i18next does not interpolate.",
+     "description": "The account UI also uses i18next (see the other `error-invalid-*` keys in this file, which use `{{0}}`). The new placeholders and the `{2,choice,...}` construct will be shown verbatim to users when this validation error appears.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4666666666666666,
+   "p": 0.5046
+  },
+  {
+   "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+   "line": 107,
+   "title": "The code that trims the matching start and end of the two strings can go past each other and throw StringIndexOutOfBoundsException.",
+   "description": "The suffix loop never checks that `end <= length - start` for either string. When the removed or added text repeats the characters next to it, for example a stray duplicate closing tag like `<b>x</b></b>` sanitized to `<b>x</b>` (start=8, end=4), `sanitized.substring(start, sanitized.length()-end)` gets begin > end and throws. That crashes the Maven plugin with an unchecked exception instead of reporting an \"Illegal HTML\" message.",
+   "severity": "medium",
+   "confidence": 0.75,
+   "source": "fresh-contracts",
+   "support": 6,
+   "members": [
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 107,
+     "title": "The code that trims the matching start and end of the two strings can go past each other and throw StringIndexOutOfBoundsException.",
+     "description": "The suffix loop never checks that `end <= length - start` for either string. When the removed or added text repeats the characters next to it, for example a stray duplicate closing tag like `<b>x</b></b>` sanitized to `<b>x</b>` (start=8, end=4), `sanitized.substring(start, sanitized.length()-end)` gets begin > end and throws. That crashes the Maven plugin with an unchecked exception instead of reporting an \"Illegal HTML\" message.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 153,
+     "title": "Diff-trimming logic can produce overlapping prefix/suffix lengths and throw StringIndexOutOfBoundsException.",
+     "description": "`start` and `end` are computed independently and can overlap. For example, value `<i><3` sanitizes to `<3`, giving start=1 and end=2. `sanitized.substring(1, 0)` then throws, which crashes the plugin run instead of reporting the illegal HTML. `end` should be capped at `min(len) - start`.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 107,
+     "title": "Diff-trimming prefix and suffix can overlap, throwing StringIndexOutOfBoundsException",
+     "description": "The common-suffix loop does not stop at the already matched prefix, so `start` can exceed `length - end`. For example `<p>a</p></p>` sanitizes to `<p>a</p>`, giving start=8 and end=4, and `sanitized.substring(8, 4)` throws. The verifier then crashes the build instead of reporting the illegal HTML.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 107,
+     "title": "The prefix and suffix trimming can overlap and make `substring` throw `StringIndexOutOfBoundsException`.",
+     "description": "`end` is not limited to `min(len) - start`, so the shared prefix and shared suffix can cover the same characters. For example, the value `<p>x</p></p>` sanitizes to `<p>x</p>`, giving start=8 and end=4. Then `sanitized.substring(8, 4)` throws, and the verifier crashes instead of reporting the illegal HTML. Repeated or duplicated tags, the exact kind of mistake this check is meant to catch, trigger it.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 107,
+     "title": "Diff-trimming loops can overlap and throw StringIndexOutOfBoundsException instead of reporting the illegal HTML.",
+     "description": "`start` and `end` are bounded independently by the shorter length, so when the sanitized string is both a prefix and suffix match (e.g. value `<b>a</b></b>` \u2192 sanitized `<b>a</b>`), `start + end` exceeds the length and `substring(start, len - end)` gets begin > end, crashing the Mojo with an unchecked exception rather than adding a validation message.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "misc/theme-verifier/src/main/java/org/keycloak/themeverifier/VerifyMessageProperties.java",
+     "line": 107,
+     "title": "The common-suffix loop can overlap the common-prefix loop, so the substring call throws StringIndexOutOfBoundsException.",
+     "description": "The `end` loop is not limited to `length - start`. When the removed text starts and ends with the same characters as its neighbours, `start + end` becomes larger than `sanitized.length()`. For example, removing `<div>` from `<p>a</p><div><p>b</p>` matches an extra `<` at the start and an extra `>` at the end. `sanitized.substring(start, sanitized.length() - end)` then throws and the Maven plugin crashes instead of reporting an \"Illegal HTML\" message.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.3951
+  }
+ ],
+ "stats": {}
+}

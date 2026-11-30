@@ -1,0 +1,191 @@
+{
+ "findings": [
+  {
+   "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+   "line": 275,
+   "title": "getSubGroupsCount now returns null, which breaks GroupModel's documented guarantee that it never returns null.",
+   "description": "`GroupModel.getSubGroupsCount()` is documented as \"Never returns null\" (server-spi GroupModel.java:296). When the group has been deleted from the database while its cached adapter is still in use, the cached adapter now returns null instead. Callers like `GroupUtils.populateSubGroupCount` then send `subGroupCount: null`, which REST clients and tests (e.g. GroupSearchTest) read as \"count not requested\", so a deleted group is reported as a group whose count was never asked for; any caller that unboxes the value would get the same NPE this change was meant to remove.",
+   "severity": "low",
+   "confidence": 0.4,
+   "source": "fresh-contracts",
+   "support": 4,
+   "members": [
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 275,
+     "title": "getSubGroupsCount now returns null, which breaks GroupModel's documented guarantee that it never returns null.",
+     "description": "`GroupModel.getSubGroupsCount()` is documented as \"Never returns null\" (server-spi GroupModel.java:296). When the group has been deleted from the database while its cached adapter is still in use, the cached adapter now returns null instead. Callers like `GroupUtils.populateSubGroupCount` then send `subGroupCount: null`, which REST clients and tests (e.g. GroupSearchTest) read as \"count not requested\", so a deleted group is reported as a group whose count was never asked for; any caller that unboxes the value would get the same NPE this change was meant to remove.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 275,
+     "title": "A group deleted mid-request is still listed, and its subGroupCount is null, which the API uses to mean the count was not requested.",
+     "description": "The old code threw an exception when the group was gone. The new code returns null, so the listing still includes the deleted group with subGroupCount null even when subGroupsCount=true was requested. Clients and tests (see GroupSearchTest) read a null count as 'not requested', so this result is misleading. Filtering the group out, or returning 0L, would avoid the ambiguity.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 275,
+     "title": "getSubGroupsCount returns null for a deleted group, unlike its siblings, which return empty or throw IllegalStateException.",
+     "description": "Other methods in this class handle a missing delegate in one of two ways. The CachedGroup lazy loaders fall back to an empty set or map, and isUpdated/getDelegateForUpdate throw IllegalStateException(\"Not found in database\"). The new code returns a null Long, so callers that unbox the count, or expect a number for an existing group, can fail or show a missing count instead of 0.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 275,
+     "title": "When a group is deleted mid-request, its subgroup count is returned as null, which already means 'count not requested'.",
+     "description": "If the group has been deleted concurrently, getSubGroupsCount() now returns null. populateSubGroupCount then stores null on the representation even though the client asked for subGroupsCount=true. Existing tests (GroupSearchTest) use a null subGroupCount to mean the count was not requested, so clients and the admin UI cannot tell a missing count from a deleted group; returning 0L, as the lazy-loader fallbacks do elsewhere, would keep the field's contract.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.43333333333333335,
+   "p": 0.6238
+  },
+  {
+   "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+   "line": 256,
+   "title": "The other GroupAdapter methods that delegate to the database model still throw a NullPointerException when the group is deleted concurrently.",
+   "description": "The null guard was added only to getSubGroupsCount. The three paginated getSubGroupsStream overloads (lines 256, 262 and 268) still call modelSupplier.get() and use the result without a null check. If another transaction deletes the group after it was read from the cache, these overloads throw a NullPointerException, for example in GroupResource.getSubGroups (`group.getSubGroupsStream(search, exact, -1, -1)`). That is the exact race this PR says it fixes.",
+   "severity": "medium",
+   "confidence": 0.45,
+   "source": "fresh-behaviour",
+   "support": 5,
+   "members": [
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 256,
+     "title": "The other GroupAdapter methods that delegate to the database model still throw a NullPointerException when the group is deleted concurrently.",
+     "description": "The null guard was added only to getSubGroupsCount. The three paginated getSubGroupsStream overloads (lines 256, 262 and 268) still call modelSupplier.get() and use the result without a null check. If another transaction deletes the group after it was read from the cache, these overloads throw a NullPointerException, for example in GroupResource.getSubGroups (`group.getSubGroupsStream(search, exact, -1, -1)`). That is the exact race this PR says it fixes.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 256,
+     "title": "Null check for concurrently deleted group applied only to getSubGroupsCount",
+     "description": "The sibling methods getSubGroupsStream(search, first, max), getSubGroupsStream(first, max) and getSubGroupsStream(search, exact, first, max) still dereference modelSupplier.get() directly. When the group is deleted concurrently while a cached adapter is in use, these still throw the same NullPointerException (e.g. via GroupResource's children endpoint).",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 256,
+     "title": "Sibling paginated getSubGroupsStream overloads still dereference a possibly-null delegate, so the same concurrent-delete NPE remains.",
+     "description": "The fix null-checks `modelSupplier.get()` only in getSubGroupsCount. The three paginated getSubGroupsStream overloads (lines 256, 262, 268) still call `modelSupplier.get().getSubGroupsStream(...)` directly. If the group is deleted in the database while a cached GroupAdapter is in use (for example GET /groups/{id}/children during a concurrent delete), they throw the same NullPointerException and the endpoint returns 500.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 256,
+     "title": "The other methods that call modelSupplier.get() directly still throw a NullPointerException when the group was deleted concurrently.",
+     "description": "getSubGroupsStream(search, first, max), getSubGroupsStream(first, max) and getSubGroupsStream(search, exact, first, max) still call modelSupplier.get().getSubGroupsStream(...) without a null check. If another transaction deletes the group after the cached adapter was obtained (for example while GroupResource.getSubGroups is listing children), these calls throw the same kind of NPE the PR is meant to remove.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/GroupAdapter.java",
+     "line": 256,
+     "title": "The other methods that read through to the database still call `modelSupplier.get()` without a null check, so they can still throw the NullPointerException this PR is meant to fix.",
+     "description": "The fix only covers `getSubGroupsCount()`. The three `getSubGroupsStream(...)` overloads at lines 256, 262 and 268 still call `modelSupplier.get().getSubGroupsStream(...)`, and `LazyModel` returns null when the group was deleted at the same time. Paged subgroup listing during a concurrent delete therefore still throws a NullPointerException.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.4744
+  },
+  {
+   "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+   "line": 118,
+   "title": "The concurrency test checks for errors without waiting for the reader thread to stop, so it can miss the exceptions it exists to catch.",
+   "description": "Once all deletes finish, the test sets `deletedAll` and runs `assertThat(caughtExceptions, empty())` straight away, without calling `join()` on the reader thread. A request still in flight can fail and add its exception after the assertion has already passed. Nothing forces the reader to finish even one request while deletes are running, so the test can pass even when the race is still there.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The concurrency test checks for errors without waiting for the reader thread to stop, so it can miss the exceptions it exists to catch.",
+     "description": "Once all deletes finish, the test sets `deletedAll` and runs `assertThat(caughtExceptions, empty())` straight away, without calling `join()` on the reader thread. A request still in flight can fail and add its exception after the assertion has already passed. Nothing forces the reader to finish even one request while deletes are running, so the test can pass even when the race is still there.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-general"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 138,
+     "title": "Concurrency test never joins the reader thread and can leak it forever",
+     "description": "The reader thread is started but never joined, so the assertion on caughtExceptions runs while a read request may still be in flight and an exception from that last request is missed. If any group removal throws, deletedAll is never set (no try/finally) and the non-daemon reader thread loops forever, hammering the server for the rest of the test run.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The new concurrency test does not wait for the reader thread, so it can pass without ever detecting the race.",
+     "description": "deletedAll is set and the assertion runs right away, without joining the reader thread. A request still in flight can record its exception after assertThat has already run, and the thread may not even have started before all deletions finish. As a result the test can pass while the bug is still present.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The reader thread is never joined, so the test can miss exceptions and leak a running thread.",
+     "description": "After `deletedAll.set(true)` the test asserts on `caughtExceptions` right away, without waiting for the background reader thread to finish. A request still in flight at that moment can fail after the assertion has already passed, and the thread keeps running into later tests. This makes the regression test racy and can hide the NPE it is supposed to catch.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The test checks for errors without waiting for the reader thread, so it can miss failures and leave the thread running.",
+     "description": "After `deletedAll.set(true)` the test asserts `caughtExceptions` is empty right away, without joining the reader thread. An exception from the request still in flight during the last deletions is never recorded. The thread can also keep running after the test ends, so the test can pass even when the regression is present.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The concurrency test never joins the reader thread, so exceptions can arrive after the assertion and be missed.",
+     "description": "deletedAll is set and caughtExceptions is asserted right away, while the reader thread may still be inside a groups() call. An exception from that last in-flight request is added after the assertion runs, so the test can pass while the bug is still present. The thread should be joined, or awaited with a latch, before asserting.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "tests/base/src/test/java/org/keycloak/tests/admin/group/GroupTest.java",
+     "line": 118,
+     "title": "The test checks `caughtExceptions` without joining the reader thread, so it misses exceptions from requests still running after the deletes finish.",
+     "description": "`deletedAll.set(true)` is followed straight away by `assertThat(caughtExceptions, empty())`. A `groups()` call that is still running at that point can add an exception after the assertion has passed. Exceptions can also be added after the test ends, so the test is racy and can pass even when the bug is present. The thread should be kept in a variable and joined before the assertion.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.4577
+  }
+ ],
+ "stats": {}
+}

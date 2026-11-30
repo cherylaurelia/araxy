@@ -1,0 +1,707 @@
+{
+ "findings": [
+  {
+   "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+   "line": 93,
+   "title": "Zoho Bigin sends the credential id as the userId to the credential sync endpoint.",
+   "description": "`refreshOAuthTokens` takes a Cal.com user id as its third argument, but Bigin passes `credentialId`. The sync endpoint is therefore asked for tokens for the wrong user (`calcomUserId` = credential id). That can return another user's tokens, which then get saved on this credential.",
+   "severity": "high",
+   "confidence": 0.85,
+   "source": "fresh-contracts",
+   "support": 8,
+   "members": [
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin sends the credential id as the userId to the credential sync endpoint.",
+     "description": "`refreshOAuthTokens` takes a Cal.com user id as its third argument, but Bigin passes `credentialId`. The sync endpoint is therefore asked for tokens for the wrong user (`calcomUserId` = credential id). That can return another user's tokens, which then get saved on this credential.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin sends the credential ID to the sync endpoint as the user ID.",
+     "description": "`credentialId` is passed where `refreshOAuthTokens` expects a userId, so the sync endpoint receives `calcomUserId` set to the credential's ID. It returns tokens for the wrong user (or none), and the sync runs even for team credentials that have no userId.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin passes the credential id as the user id to refreshOAuthTokens",
+     "description": "The third argument is the user id, but credentialId is passed. With credential sync enabled, the sync endpoint is asked for tokens of calcomUserId = credential id, so it returns a different user's tokens or none, and team credentials (null userId) are no longer excluded.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin passes the credential ID as the user ID to refreshOAuthTokens.",
+     "description": "`credentialId` is passed where the Cal.com user ID is expected, so the sync endpoint is asked for tokens of the wrong user (whichever user has an ID equal to the credential ID).",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin passes the credential id to `refreshOAuthTokens` where a user id is expected.",
+     "description": "The third argument should be the Cal.com user id, as every other caller passes `credential.userId`, but here it is `credentialId`. With credential sync enabled, the sync endpoint is asked for tokens for the wrong user (whose id happens to equal the credential id), and those tokens can then be stored on this credential.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin passes the credential id as the user id to the sync endpoint.",
+     "description": "`refreshOAuthTokens` sends its third argument as `calcomUserId`, but Bigin passes `credentialId`. With sync enabled, the parent application is asked for the tokens of the wrong (or a nonexistent) user.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin token refresh passes the credential ID to the sync endpoint where it should pass the user ID, so the credential is filled with another user's tokens.",
+     "description": "When credential sync is enabled, `refreshOAuthTokens` sends `credentialId` as `calcomUserId`. The parent app then returns tokens for whichever user has an ID equal to that credential ID, and those tokens are saved to this user's credential. As a result, one tenant's Zoho Bigin bookings and contacts run on another user's account.",
+     "severity": "high",
+     "confidence": 0.65,
+     "source": "fresh-security"
+    },
+    {
+     "file": "packages/app-store/zoho-bigin/lib/CalendarService.ts",
+     "line": 93,
+     "title": "Zoho Bigin passes the credential id where `refreshOAuthTokens` expects the user id.",
+     "description": "`credentialId` is passed as the `userId` argument, so the sync endpoint is sent `calcomUserId` set to the credential's id and may return another user's tokens. The 'credential belongs to a user' check is also bypassed for team credentials.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6,
+   "p": 0.7956
+  },
+  {
+   "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+   "line": 97,
+   "title": "The Google refresh saves the whole safeParse result object as the credential key instead of the parsed credentials.",
+   "description": "`parseRefreshTokenResponse` returns a SafeParseResult (`{success, data}`), but its return value is written directly as `data: { key }`. After the first token refresh, the stored key is `{success:true,data:{...}}`. Later, `googleCredentialSchema.parse(credential.key)` in the constructor throws, so the Google Calendar credential is broken for good. The old code saved the parsed object itself.",
+   "severity": "high",
+   "confidence": 0.9,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "The Google refresh saves the whole safeParse result object as the credential key instead of the parsed credentials.",
+     "description": "`parseRefreshTokenResponse` returns a SafeParseResult (`{success, data}`), but its return value is written directly as `data: { key }`. After the first token refresh, the stored key is `{success:true,data:{...}}`. Later, `googleCredentialSchema.parse(credential.key)` in the constructor throws, so the Google Calendar credential is broken for good. The old code saved the parsed object itself.",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "Google credential key is saved as the safeParse result wrapper instead of the credential data.",
+     "description": "`parseRefreshTokenResponse` returns `{ success, data }`, and that whole object is written as `key`. After the first token refresh, the stored key has the shape `{success:true,data:{...}}`, so the next `googleCredentialSchema.parse(credential.key)` throws and the Google Calendar integration stops working.",
+     "severity": "critical",
+     "confidence": 0.93,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "Google credential key is overwritten with the safeParse result wrapper",
+     "description": "parseRefreshTokenResponse returns the zod safeParse result ({success, data}), not the parsed credentials, and that object is stored as credential.key. After the first token refresh the stored key no longer matches googleCredentialSchema, so the next googleCredentialSchema.parse(credential.key) throws and the Google Calendar integration is broken for that user.",
+     "severity": "critical",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "Google refresh stores the SafeParse result wrapper instead of the credential key.",
+     "description": "`parseRefreshTokenResponse` returns a zod SafeParseReturn (`{success, data}`), and that whole object is written as `key`. On the next request `googleCredentialSchema.parse(credential.key)` throws, so every Google credential breaks after its first token refresh.",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "The Google refresh saves the whole safeParse result object as the credential key instead of the token data.",
+     "description": "`parseRefreshTokenResponse` returns a `{ success, data }` SafeParseReturn object, and that object is written straight to `credential.key`. After the first token refresh, the stored key is `{success:true,data:{...}}`. The next `googleCredentialSchema.parse(credential.key)` in `googleAuth` then throws, which breaks the Google Calendar credential.",
+     "severity": "critical",
+     "confidence": 0.92,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "Google refresh now persists the SafeParse result object instead of the credential key.",
+     "description": "`parseRefreshTokenResponse` returns a zod SafeParse result (`{ success, data }`), but it is assigned directly to `key` and saved via `prisma.credential.update`. After the first token refresh the stored key becomes `{success: true, data: {...}}`. Then `googleCredentialSchema.parse(credential.key)` fails in the constructor and the Google credential stops working (previously `.parse()` returned the key itself).",
+     "severity": "high",
+     "confidence": 0.92,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 97,
+     "title": "Google refresh stores the whole safeParse result object as the credential key, not the parsed token data.",
+     "description": "`parseRefreshTokenResponse` returns a zod SafeParseReturn (`{ success, data }`), and this result is written straight to `prisma.credential.update({ data: { key } })`. After every refresh the stored Google credential becomes `{success:true,data:{...}}`, so `googleCredentialSchema.parse(credential.key)` fails the next time the credential is loaded.",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6,
+   "p": 0.6803
+  },
+  {
+   "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+   "line": 189,
+   "title": "`minimumTokenResponseSchema` uses bogus computed keys and strips every field except `access_token`.",
+   "description": "`z.string().toString()` evaluates to \"[object Object]\", so both computed entries collapse into one optional key named \"[object Object]\". Because the schema is not passthrough, zod removes `expires_in`, `expiry_date`, `refresh_token`, `instance_url` and every other field. In sync mode, Zoom stores `expiry_date = NaN` and refresh_token \"refresh_token\", Google loses `expiry_date`, and Salesforce stores a key with no `instance_url`.",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 189,
+     "title": "`minimumTokenResponseSchema` uses bogus computed keys and strips every field except `access_token`.",
+     "description": "`z.string().toString()` evaluates to \"[object Object]\", so both computed entries collapse into one optional key named \"[object Object]\". Because the schema is not passthrough, zod removes `expires_in`, `expiry_date`, `refresh_token`, `instance_url` and every other field. In sync mode, Zoom stores `expiry_date = NaN` and refresh_token \"refresh_token\", Google loses `expiry_date`, and Salesforce stores a key with no `instance_url`.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 192,
+     "title": "The computed keys in `minimumTokenResponseSchema` collapse into one literal \"[object Object]\" key.",
+     "description": "`z.string().toString()` evaluates to \"[object Object]\", so both computed keys turn into that single literal key and the schema contains only `access_token`. Because zod strips unknown keys, sync-mode parsing drops `expiry_date`/`expires_in`/`scope` and every other field. Callers then store tokens without an expiry (Zoom computes a NaN expiry_date, and Office365 never updates its expiry).",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 8,
+     "title": "minimumTokenResponseSchema computed keys collapse to a literal \"[object Object]\" key",
+     "description": "`[z.string().toString()]` evaluates to the string \"[object Object]\" for both entries, so the schema is just {access_token, \"[object Object]\"?: unknown} and zod strips every other field. With credential sync enabled the expiry fields (expires_in/expiry_date) are dropped from the parsed data, so e.g. Zoom computes expiry_date as NaN and Office365 never updates its expiry, causing a refresh on every call.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 189,
+     "title": "Minimum token schema uses computed keys \"[object Object]\" and strips all fields except access_token.",
+     "description": "`[z.string().toString()]` and `[z.string().optional().toString()]` both become the literal key \"[object Object]\", so there is no expiry rule and no passthrough. When the sync endpoint is configured, zod drops every field except access_token, so expiry and other fields are lost. Google then saves a key with no expiry, Office365 keeps its stale `expires_in`, and Zoom computes `expiry_date` as NaN.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 189,
+     "title": "In sync mode the token schema keeps only `access_token` and throws away the expiry and every other field.",
+     "description": "`[z.string().toString()]` evaluates to the literal key \"[object Object]\" for both entries, so the schema is really `{access_token, \"[object Object]\"?}`. Zod strips every other key, so `expires_in`/`expiry_date` are lost. As a result Zoom stores `expiry_date: NaN` (later parses fail), Office365 keeps a stale `expires_in` and refreshes on every call, and Google stores an object with no refresh_token or expiry.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 8,
+     "title": "The minimal token schema's computed keys collapse to a single literal \"[object Object]\" key, so expiry and other fields are stripped.",
+     "description": "`[z.string().toString()]` evaluates to the property name \"[object Object]\" (both entries collide), so the schema really is `{access_token, \"[object Object]\"?: unknown}`. z.object strips unknown keys, so in sync mode `expires_in`/`expiry_date` and all other fields are dropped. Zoom then computes `expiry_date` as NaN, Office365 keeps the stale expiry, and Google loses its expiry and other fields.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 192,
+     "title": "The computed keys in minimumTokenResponseSchema are both the literal string \"[object Object]\", not wildcards.",
+     "description": "`z.string().toString()` and `z.string().optional().toString()` both evaluate to \"[object Object]\". The schema therefore has a single property with that name (the second overwrites the first) and does not accept 'any numeric property as expiry' as the comment says. In sync mode, expiry fields like `expires_in` are stripped, so callers such as Zoom (`newTokens.expires_in * 1000`) compute NaN.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6,
+   "p": 0.641
+  },
+  {
+   "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+   "line": 237,
+   "title": "In sync mode the helper returns a raw fetch Response, but callers expect their provider's native result shape.",
+   "description": "With sync enabled, the function returns a fetch `Response`. Callers that read the result as an axios response (`zohoCrmTokenInfo.data.error`, `tokenInfo.data.error` in Zoho Bigin), a Gaxios response (`res?.data.access_token` in Google) or a HubspotToken object (`hubspotRefreshToken.expiresIn`) crash or store garbage. In those cases `.data` is undefined (TypeError), or HubSpot saves a Response object with `expiryDate: NaN`.",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 237,
+     "title": "In sync mode the helper returns a raw fetch Response, but callers expect their provider's native result shape.",
+     "description": "With sync enabled, the function returns a fetch `Response`. Callers that read the result as an axios response (`zohoCrmTokenInfo.data.error`, `tokenInfo.data.error` in Zoho Bigin), a Gaxios response (`res?.data.access_token` in Google) or a HubspotToken object (`hubspotRefreshToken.expiresIn`) crash or store garbage. In those cases `.data` is undefined (TypeError), or HubSpot saves a Response object with `expiryDate: NaN`.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 237,
+     "title": "In sync mode the function returns a raw fetch Response, but several callers expect an SDK or axios result.",
+     "description": "With credential sync enabled, Google reads `res.data` (undefined, so it crashes), HubSpot treats the Response as a HubspotToken and stores it as the credential key (wiping the credentials), and Zoho CRM/Bigin read `.data.error` (TypeError). The response status is also never checked.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 15,
+     "title": "Sync path returns a raw fetch Response to callers that expect axios/SDK-shaped results",
+     "description": "With credential sync enabled, callers get a fetch Response. Google (`res?.data.access_token`), Zoho CRM and Zoho Bigin (`tokenInfo.data.error`) and HubSpot (token object with expiresIn/accessToken) read properties that do not exist on a Response, so they throw a TypeError or store garbage (HubSpot saves an empty object with expiryDate NaN). Token refresh is broken for these apps whenever sync is on.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "line": 94,
+     "title": "In sync mode Google reads `.data` from a fetch Response, which is undefined.",
+     "description": "When credential sync is enabled, `refreshOAuthTokens` returns the raw fetch Response from the sync endpoint. `res?.data` is undefined, so `token.access_token` throws a TypeError, the error is swallowed, and the token is never refreshed.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 237,
+     "title": "Sync path returns a raw fetch Response to callers that expect SDK or axios result objects.",
+     "description": "Hubspot expects a HubspotToken object, and Zoho CRM and Zoho Bigin expect an axios response with `.data`. In sync mode they get a fetch Response instead: Hubspot saves the Response as the credential with a NaN expiry, and the Zoho services throw on `tokenInfo.data.error`.",
+     "severity": "medium",
+     "confidence": 0.65,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 230,
+     "title": "In sync mode the helper returns a raw fetch `Response`, but the Google, HubSpot, Zoho CRM and Zoho Bigin callers expect an axios/SDK-style result.",
+     "description": "Those callers read `res.data`, `tokenInfo.data.error` or `hubspotRefreshToken.expiresIn` from the return value. A fetch Response has none of these, so with `CALCOM_CREDENTIAL_SYNC_ENDPOINT` set the refresh throws (for example on `token.access_token` of undefined) or saves a garbage key. The sync request also checks neither `response.ok` nor the error status.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 16,
+     "title": "The sync path returns a raw fetch Response to callers that expect axios or SDK result shapes.",
+     "description": "When credential sync is enabled, the function returns a fetch `Response`. Google reads `res.data.access_token` (undefined, so it throws and the token is never refreshed), Hubspot stores the Response object as the credential key, and Zoho CRM/Bigin read `tokenInfo.data.error`/`expires_in` (undefined, so they throw). Only fetch-based callers work with the sync endpoint.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/refreshOAuthTokens.ts",
+     "line": 237,
+     "title": "In sync mode the helper returns a raw fetch Response, but several callers expect a different shape.",
+     "description": "Google expects `res.data`, Zoho Bigin and ZohoCRM expect an axios response with `.data`, and HubSpot expects a parsed token object. With CALCOM_CREDENTIAL_SYNC_ENDPOINT set, these callers read undefined fields (for example `tokenInfo.data.error` throws a TypeError) and the refresh silently fails. The helper also never checks `response.ok`.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.55,
+   "p": 0.5814
+  },
+  {
+   "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+   "line": 209,
+   "title": "A missing `refresh_token` is replaced with the literal string \"refresh_token\", which overwrites the user's real refresh token.",
+   "description": "Providers like Microsoft often leave `refresh_token` out of a refresh response; the Office365 schema even marks it optional. The helper then sets it to \"refresh_token\", and Office365 spreads the result over the stored credentials, replacing the valid refresh token with the dummy value. This happens even when credential sync is disabled, and the next refresh fails with invalid_grant, so the user has to reconnect.",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 209,
+     "title": "A missing `refresh_token` is replaced with the literal string \"refresh_token\", which overwrites the user's real refresh token.",
+     "description": "Providers like Microsoft often leave `refresh_token` out of a refresh response; the Office365 schema even marks it optional. The helper then sets it to \"refresh_token\", and Office365 spreads the result over the stored credentials, replacing the valid refresh token with the dummy value. This happens even when credential sync is disabled, and the next refresh fails with invalid_grant, so the user has to reconnect.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 210,
+     "title": "A missing refresh_token is replaced with the literal string \"refresh_token\", which overwrites the real stored refresh token.",
+     "description": "When the provider response (or the sync endpoint response) has no refresh_token, the data gets `refresh_token: \"refresh_token\"`. Office365 spreads this over the stored credentials and Zoom assigns it to key.refresh_token, so the real refresh token is lost and later refreshes fail.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 26,
+     "title": "Missing refresh_token is replaced by the literal string \"refresh_token\" and persisted over the real one",
+     "description": "When a refresh response carries no refresh_token, the placeholder \"refresh_token\" is injected into the data. Callers such as Office365 (spread into stored credentials) and Zoom (key.refresh_token = newTokens.refresh_token) then overwrite the valid stored refresh token with this placeholder, so later refreshes fail.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 209,
+     "title": "A missing refresh_token is replaced with the literal string \"refresh_token\", overwriting the real token.",
+     "description": "When the parsed response has no refresh_token (it is optional in the Office365 schema and always missing in sync mode), the helper sets it to \"refresh_token\". Office365 spreads this over its stored credential (and Zoom copies it into its key), so the real refresh token is lost and later refreshes fail.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 209,
+     "title": "A placeholder string \"refresh_token\" overwrites the real stored refresh token when the provider response leaves it out.",
+     "description": "When the parsed response has no refresh_token, the helper sets `data.refresh_token = \"refresh_token\"`. Office365 spreads this data over the stored credentials, and its schema allows refresh_token to be missing. So a refresh response without a new refresh_token replaces the user's valid refresh token with the literal \"refresh_token\", and every later refresh fails with invalid_grant.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 25,
+     "title": "A missing refresh_token is replaced with the literal string \"refresh_token\", even when sync is off.",
+     "description": "Whenever the parsed response lacks `refresh_token`, it is set to the placeholder \"refresh_token\", and this runs in the normal (non-sync) path too. For Office365, where `refresh_token` is optional in the schema, a response without one gets spread over the stored credentials. That overwrites the real refresh token with the placeholder, so later refreshes fail.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/_utils/oauth/parseRefreshTokenResponse.ts",
+     "line": 210,
+     "title": "A missing refresh_token is replaced with the placeholder string \"refresh_token\", which overwrites the real token.",
+     "description": "If a provider's response has no refresh_token (it is optional in the Office365 schema), `data.refresh_token` is set to the literal \"refresh_token\". Office365 spreads this over the stored credentials, so the real refresh token is replaced with a bogus one and later refreshes fail.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5166666666666667,
+   "p": 0.5415
+  },
+  {
+   "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+   "line": 96,
+   "title": "`prisma` is used in Salesforce `getClient` but never imported, so every Salesforce client creation fails.",
+   "description": "The new refresh block calls `prisma.credential.update`, but the file has no `import prisma from \"@calcom/prisma\"`. Once the token fetch succeeds, this throws a ReferenceError (or fails the type check), which rejects `this.conn`, so every Salesforce operation breaks.",
+   "severity": "high",
+   "confidence": 0.85,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "`prisma` is used in Salesforce `getClient` but never imported, so every Salesforce client creation fails.",
+     "description": "The new refresh block calls `prisma.credential.update`, but the file has no `import prisma from \"@calcom/prisma\"`. Once the token fetch succeeds, this throws a ReferenceError (or fails the type check), which rejects `this.conn`, so every Salesforce operation breaks.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "Salesforce uses `prisma` without importing it.",
+     "description": "The new `prisma.credential.update` call relies on the `prisma` global, but the file never imports `@calcom/prisma`. That global is only set when NODE_ENV is not production, so in production every Salesforce client creation throws a ReferenceError.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "Salesforce getClient uses prisma without importing it",
+     "description": "The file never imports prisma, so `prisma.credential.update` resolves to the ambient global, which is only assigned outside production. In production this throws a ReferenceError/TypeError and every Salesforce client construction rejects.",
+     "severity": "critical",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "`prisma` is used in Salesforce getClient without being imported.",
+     "description": "The new `prisma.credential.update` call refers to an identifier that is never imported in this file. A global copy exists only in non-production builds, so in production every Salesforce client creation rejects with a ReferenceError.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "`prisma` is used in the Salesforce getClient without being imported.",
+     "description": "The new code calls `prisma.credential.update`, but the file never imports `@calcom/prisma`. Every Salesforce client creation fails with a ReferenceError (or a type error at compile time), so the Salesforce integration breaks.",
+     "severity": "critical",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "Salesforce client uses `prisma` without importing it.",
+     "description": "The new refresh logic calls `prisma.credential.update` but the file never imports `@calcom/prisma`. `globalThis.prisma` is only set when NODE_ENV is not production, so in production every Salesforce connection fails with a ReferenceError.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 96,
+     "title": "`prisma` is used in Salesforce getClient but never imported.",
+     "description": "The new `prisma.credential.update(...)` call refers to an identifier that is not imported anywhere in this file. Every Salesforce client creation therefore throws (or fails to compile).",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.45,
+   "p": 0.4782
+  },
+  {
+   "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+   "line": 106,
+   "title": "Salesforce refreshes the token on every client creation but still connects with the old access token.",
+   "description": "Every new SalesforceCalendarService refreshes the token unconditionally (an extra OAuth call each time, which can hit rate limits), yet the jsforce Connection is still built from `credentialKey.access_token`/`instance_url` rather than the new values. The refreshed token is never used for the current connection.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 106,
+     "title": "Salesforce refreshes the token on every client creation but still connects with the old access token.",
+     "description": "Every new SalesforceCalendarService refreshes the token unconditionally (an extra OAuth call each time, which can hit rate limits), yet the jsforce Connection is still built from `credentialKey.access_token`/`instance_url` rather than the new values. The refreshed token is never used for the current connection.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 86,
+     "title": "Salesforce token is refreshed on every client construction with a brittle statusText check and the new token is unused",
+     "description": "getClient now does an unconditional refresh round trip plus DB write on each service instantiation, bypasses refreshOAuthTokens, and fails if statusText is not exactly \"OK\" (it is empty over HTTP/2) or the org is not on login.salesforce.com (sandbox/custom domain). The jsforce connection is still built with the old credentialKey.access_token, so the refreshed token is never used.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 75,
+     "title": "Salesforce now force-refreshes the token on every client creation, and a failure rejects the connection.",
+     "description": "Every SalesforceCalendarService construction calls the token endpoint, even when the stored token is still valid. Any failure, including a response with an empty `statusText` (e.g. over HTTP/2) despite a 200, rejects `this.conn` and breaks all Salesforce operations; before this change no refresh was attempted here. The new access token is saved but not used in the returned Connection.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 106,
+     "title": "The Salesforce connection uses the old access token and instance URL instead of the freshly refreshed ones.",
+     "description": "After refreshing and saving the new token, `jsforce.Connection` is still built from `credentialKey.access_token` and `instance_url`, which come from the stale credential. So the refresh that runs on every construction has no effect on the connection it returns.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 86,
+     "title": "Salesforce now refreshes the token on every client creation, checks `statusText` instead of status, and then builds the connection with the old access token.",
+     "description": "Every service instantiation makes an unconditional refresh call. Success is judged by `response.statusText !== \"OK\"`, which fails over HTTP/2, where statusText is empty. The new access token and instance_url are saved, but the jsforce Connection is still built from the stale `credentialKey`. Unlike the other services, this path also does not go through `refreshOAuthTokens`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 106,
+     "title": "Salesforce connection is built with the stale access token instead of the newly refreshed one.",
+     "description": "The code fetches a new access token on every client creation and saves it to the DB. The jsforce Connection is still built from `credentialKey.access_token`/`instance_url` (the old values), so the refresh does nothing for the current connection. It also adds a token refresh round-trip every time the service is constructed.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CalendarService.ts",
+     "line": 106,
+     "title": "The access token Salesforce just refreshed is thrown away and the connection is built with the old one.",
+     "description": "getClient refreshes the token and saves `accessTokenParsed.data`, but `jsforce.Connection` is still built from `credentialKey.access_token`/`instance_url`, which are the old values. Each service instance also forces a token refresh, even when the token is still valid, and this call does not go through `refreshOAuthTokens`, so credential sync is skipped for Salesforce.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4000000000000001,
+   "p": 0.4314
+  },
+  {
+   "file": "apps/web/pages/api/webhook/app-credential.ts",
+   "line": 87,
+   "title": "The webhook looks up app metadata by app slug, but `appStoreMetadata` is keyed by directory name, so most apps return 404.",
+   "description": "`appStoreMetadata` keys are directory names such as `googlecalendar` and `office365calendar`, not slugs such as `google-calendar` and `office365-calendar`. For any app whose slug differs from its directory name, the lookup returns undefined and the webhook answers \"App not found\". The existing helper `getAppFromSlug` in packages/app-store/utils.ts does the correct slug lookup.",
+   "severity": "medium",
+   "confidence": 0.8,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 87,
+     "title": "The webhook looks up app metadata by app slug, but `appStoreMetadata` is keyed by directory name, so most apps return 404.",
+     "description": "`appStoreMetadata` keys are directory names such as `googlecalendar` and `office365calendar`, not slugs such as `google-calendar` and `office365-calendar`. For any app whose slug differs from its directory name, the lookup returns undefined and the webhook answers \"App not found\". The existing helper `getAppFromSlug` in packages/app-store/utils.ts does the correct slug lookup.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 87,
+     "title": "App metadata is looked up by slug, but `appStoreMetadata` is keyed by directory name.",
+     "description": "`appStoreMetadata` uses directory names such as `googlecalendar` and `zoomvideo` as keys, not slugs such as `google-calendar` and `zoom`. For any app whose slug differs from its directory name, the webhook always returns 404 \"App not found\", so credentials for Google Calendar, Office365, Zoom, MS Teams, Lark and others can't be synced.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 50,
+     "title": "Webhook looks up appStoreMetadata by app slug, but it is keyed by app directory name",
+     "description": "appStoreMetadata keys are directory names (googlecalendar, zoomvideo, office365calendar, ...) while App.slug is e.g. \"google-calendar\", \"zoom\", \"office365-calendar\". For any app whose slug differs from its directory name the lookup is undefined and the webhook returns 404, so credentials for those apps can never be synced.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 87,
+     "title": "Webhook looks up app metadata by slug, but appStoreMetadata is keyed by folder name.",
+     "description": "`appStoreMetadata` keys are folder names (e.g. `googlecalendar`, `office365video`, `zoomvideo`), not slugs (`google-calendar`, `msteams`, `zoom`). Any app whose slug differs from its folder name always gets a 404 \"App not found\", so credential sync cannot work for Google, Office365, Teams, Zoom or Lark.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 87,
+     "title": "The webhook looks up app metadata by slug, but `appStoreMetadata` is keyed by directory name.",
+     "description": "`appStoreMetadata` is built from `apps.metadata.generated`, which is keyed by folder name (e.g. `googlecalendar`, `zoomvideo`, `office365video`), not by app slug (`google-calendar`, `zoom`, `msteams`). For every app whose slug differs from its directory name, the webhook returns 404 \"App not found\" and cannot sync those credentials.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 50,
+     "title": "The webhook looks up app metadata by slug, but appStoreMetadata is keyed by directory name.",
+     "description": "`appStoreMetadata` keys are directory names (e.g. `googlecalendar`, `larkcalendar`, `zoomvideo`), while `app.slug` is e.g. `google-calendar`, `lark-calendar`, `zoom`, `msteams`. For most apps the lookup returns undefined and the webhook returns 404 \"App not found\", so credentials cannot be synced.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "apps/web/pages/api/webhook/app-credential.ts",
+     "line": 87,
+     "title": "appStoreMetadata is looked up by app slug, but its keys are directory names.",
+     "description": "`appStoreMetadata` is keyed by directory name (e.g. `googlecalendar`, `zoomvideo`), while `app.slug` comes from the DB (e.g. `google-calendar`, `zoom`, `msteams`). Any app whose slug differs from its directory name gets a 404 'App not found', even though it was found in the DB just before.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.4003
+  },
+  {
+   "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+   "line": 92,
+   "title": "Zoom passes app slug \"zoomvideo\" to the sync endpoint, but Zoom's actual slug is \"zoom\".",
+   "description": "`zoomvideo/_metadata.ts` declares `slug: \"zoom\"`, and the other apps pass their real slug. The sync endpoint receives `appSlug=zoomvideo`, so it cannot match the app the parent application syncs credentials for.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-contracts",
+   "support": 6,
+   "members": [
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 92,
+     "title": "Zoom passes app slug \"zoomvideo\" to the sync endpoint, but Zoom's actual slug is \"zoom\".",
+     "description": "`zoomvideo/_metadata.ts` declares `slug: \"zoom\"`, and the other apps pass their real slug. The sync endpoint receives `appSlug=zoomvideo`, so it cannot match the app the parent application syncs credentials for.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 92,
+     "title": "The wrong app slug \"zoomvideo\" is sent to the credential sync endpoint.",
+     "description": "Zoom's slug is \"zoom\", but the refresh call sends \"zoomvideo\". An external sync endpoint that resolves apps by Cal.com slug, as the webhook does, won't recognize it.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 92,
+     "title": "Zoom refresh passes app slug \"zoomvideo\" but the app's slug is \"zoom\"",
+     "description": "The Zoom app metadata slug is \"zoom\"; the sync endpoint receives appSlug \"zoomvideo\", which does not match the slug used elsewhere (including the app-credential webhook's lookup by App.slug). The parent application cannot resolve the right app's tokens for Zoom.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 92,
+     "title": "Zoom sends app slug \"zoomvideo\" but the app's slug is \"zoom\".",
+     "description": "Every other caller sends the app's real slug, but Zoom sends \"zoomvideo\" while its metadata slug is \"zoom\". A sync endpoint matching on app slug will not recognise Zoom requests.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 92,
+     "title": "Zoom sends the wrong app slug \"zoomvideo\" to the sync endpoint.",
+     "description": "The Zoom app's slug is \"zoom\" (see zoomvideo/_metadata.ts), but the refresh call sends `appSlug: \"zoomvideo\"`. The parent app's sync endpoint cannot match it to the Zoom integration that the webhook keys by slug.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/app-store/zoomvideo/lib/VideoApiAdapter.ts",
+     "line": 91,
+     "title": "Zoom sends the wrong app slug \"zoomvideo\" to the sync endpoint.",
+     "description": "The Zoom app's slug is \"zoom\" (zoomvideo/_metadata.ts), but \"zoomvideo\" is sent as `appSlug`. A sync endpoint keyed by Cal.com app slugs will not recognise this app.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3281
+  }
+ ],
+ "stats": {}
+}

@@ -1,0 +1,178 @@
+{
+ "findings": [
+  {
+   "file": "app/assets/stylesheets/common/foundation/mixins.scss",
+   "line": 141,
+   "title": "The `align-items` mixin outputs a property that does not exist and passes values the legacy properties reject.",
+   "description": "`-ms-align-items` is not a real property; IE10 uses `-ms-flex-align`. Also, `-webkit-box-align` and `-ms-flex-align` take `start`/`end`, not `flex-start`/`flex-end`, so calling the mixin with those values gives the prefixed fallbacks invalid declarations that browsers drop.",
+   "severity": "low",
+   "confidence": 0.45,
+   "source": "fresh-details",
+   "support": 1,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/common/foundation/mixins.scss",
+     "line": 141,
+     "title": "The `align-items` mixin outputs a property that does not exist and passes values the legacy properties reject.",
+     "description": "`-ms-align-items` is not a real property; IE10 uses `-ms-flex-align`. Also, `-webkit-box-align` and `-ms-flex-align` take `start`/`end`, not `flex-start`/`flex-end`, so calling the mixin with those values gives the prefixed fallbacks invalid declarations that browsers drop.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.55,
+   "p": 0.6557
+  },
+  {
+   "file": "app/assets/stylesheets/common/base/topic-post.scss",
+   "line": 279,
+   "title": "In the new flex row, .small-action-desc only takes the width of its content, so the edit/delete buttons no longer sit at the right edge and wide content can overflow.",
+   "description": "`.small-action` is now a flex container, but `.small-action-desc` has no `flex: 1` and no `min-width: 0`. On short descriptions it only spans the text, so the `float: right` edit/delete buttons end up right beside the text instead of at the post's right edge. Long unbreakable content in the custom message (URLs, code, images) can also push the item past the fixed 755px container, because a flex item's default minimum width is its content width.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 279,
+     "title": "In the new flex row, .small-action-desc only takes the width of its content, so the edit/delete buttons no longer sit at the right edge and wide content can overflow.",
+     "description": "`.small-action` is now a flex container, but `.small-action-desc` has no `flex: 1` and no `min-width: 0`. On short descriptions it only spans the text, so the `float: right` edit/delete buttons end up right beside the text instead of at the post's right edge. Long unbreakable content in the custom message (URLs, code, images) can also push the item past the fixed 755px container, because a flex item's default minimum width is its content width.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 280,
+     "title": "Small-action description no longer fills the row, so float:right edit/delete buttons and mobile custom-message offset are misplaced",
+     "description": "`.small-action-desc` is now a flex item with no flex-grow/width, so it shrinks to its content and the `float: right` delete/edit buttons inside it sit right after the text instead of at the right edge of the 755px row. The 4em left padding was also removed while `mobile/topic-post.scss` still applies `.custom-message { margin-left: -40px }` to compensate for it, so on mobile the custom message is now pulled left underneath the icon.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 279,
+     "title": "The small-action description no longer fills the row, so the delete/edit buttons stop sitting at the right edge of the post.",
+     "description": "`.small-action` is now a flex container, and `.small-action-desc` is a flex item with no `flex: 1`, so it is only as wide as its content. The `button { float: right }` delete and edit controls now float to the right edge of that short box, right next to the action text, instead of the right edge of the post row as before. This shows up whenever a moderator sees a small action with a short description.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 279,
+     "title": "In the flex `.small-action` row, `.small-action-desc` now only gets as wide as its content, so the floated delete/edit buttons no longer sit at the right edge.",
+     "description": "`.small-action` now uses `display: flex`, and `.small-action-desc` has no `flex-grow`/`flex: 1`, so its width shrinks to fit its content instead of filling the 755px row. The `float: right` delete and edit buttons inside it now appear right next to the action text instead of at the right edge of the post stream.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 279,
+     "title": "`.small-action-desc` is now a flex item that does not grow, so the floated edit/delete buttons are no longer at the right edge of the row.",
+     "description": "Now that `.small-action` is a flex container, `.small-action-desc` (flex 0 1 auto) only takes the width of its content and no longer fills the 755px row. The delete/edit buttons use `float: right` inside it, so they render right after the short description text instead of at the right edge as before. Adding something like `flex: 1` to the description, as the old full-width block behaviour implied, would fix this.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 280,
+     "title": "`.small-action-desc` now takes only the width of its content, so the floated edit and delete buttons no longer sit at the right edge of the post.",
+     "description": "Before, `.small-action-desc` was a block that filled the 755px row, so its `float: right` buttons were pinned to the right edge. As a flex item with no `flex: 1` or width, it is only as wide as its text, so the buttons end up right next to the description and their position changes from post to post.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/stylesheets/common/base/topic-post.scss",
+     "line": 279,
+     "title": "The small-action edit/delete buttons no longer line up at the right edge of the post.",
+     "description": "`.small-action` is now a flex container, and `.small-action-desc` has no `flex-grow`, so it is only as wide as its content instead of filling the row. The `button { float: right }` buttons inside it now sit right after the description text, not at the far right as they did before. Adding `flex: 1` to `.small-action-desc` would restore the old position.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.4042
+  },
+  {
+   "file": "app/assets/stylesheets/common/foundation/mixins.scss",
+   "line": 146,
+   "title": "The `order` mixin passes the `order` value straight to `-webkit-box-ordinal-group` / `-moz-box-ordinal-group`, which use a different scale.",
+   "description": "The old box-ordinal-group properties only accept integers of 1 or more, and their default is 1, while `order` defaults to 0. So `order(0)` or a negative value is dropped in the legacy syntax, and `order(1)` does not move an item after the default items there as it does with standard `order`.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-details",
+   "support": 1,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/common/foundation/mixins.scss",
+     "line": 146,
+     "title": "The `order` mixin passes the `order` value straight to `-webkit-box-ordinal-group` / `-moz-box-ordinal-group`, which use a different scale.",
+     "description": "The old box-ordinal-group properties only accept integers of 1 or more, and their default is 1, while `order` defaults to 0. So `order(0)` or a negative value is dropped in the legacy syntax, and `order(1)` does not move an item after the default items there as it does with standard `order`.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.3438
+  },
+  {
+   "file": "app/assets/stylesheets/mobile/topic-post.scss",
+   "line": 521,
+   "title": "On mobile, the `-40px` left margin on `.custom-message` now pushes it over the avatar icon because the 4em left padding it relied on is gone.",
+   "description": "The mobile `margin-left: -40px` was written to pull the custom message back into the old `padding: 0.5em 0 0.5em 4em` gutter of `.small-action-desc`. The PR changes that padding to `0 1.5%`, and the avatar is now a separate flex item beside the description. As a result, custom messages on small-action posts on mobile shift about 40px left into or past the `.topic-avatar` icon.",
+   "severity": "low",
+   "confidence": 0.5,
+   "source": "fresh-contracts",
+   "support": 4,
+   "members": [
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 521,
+     "title": "On mobile, the `-40px` left margin on `.custom-message` now pushes it over the avatar icon because the 4em left padding it relied on is gone.",
+     "description": "The mobile `margin-left: -40px` was written to pull the custom message back into the old `padding: 0.5em 0 0.5em 4em` gutter of `.small-action-desc`. The PR changes that padding to `0 1.5%`, and the avatar is now a separate flex item beside the description. As a result, custom messages on small-action posts on mobile shift about 40px left into or past the `.topic-avatar` icon.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 521,
+     "title": "On mobile, the custom message's -40px left margin was tuned for the old 4em padding and now pulls the message over the avatar icon.",
+     "description": "The mobile `.custom-message { margin-left: -40px }` was written for the old desc layout, which used a 4em left padding to clear the floated avatar. The desc is now a flex item placed after the avatar, with only 1.5% padding. The negative margin therefore moves the custom message about 40px left, on top of the topic-avatar icon, in mobile small-action posts that have a custom message.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 521,
+     "title": "The mobile `.custom-message { margin-left: -40px }` now pulls the message over the action icon because the description's 4em left padding was removed.",
+     "description": "The -40px offset was tuned against the old layout, where `.small-action-desc` was full width with `padding-left: 4em` behind the floated 45px icon. Now the description is a flex item that starts right after the icon, with only 1.5% padding, so on mobile the custom message of a small-action post moves about 40px left and overlaps the icon.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/stylesheets/mobile/topic-post.scss",
+     "line": 521,
+     "title": "On mobile, the `-40px` left margin on `.custom-message` now pulls custom messages over the action icon.",
+     "description": "The mobile `margin-left: -40px` on `.custom-message` was there to cancel the old `4em` left padding of `.small-action-desc`. This PR cuts that padding to `1.5%`, but the negative margin is unchanged, so custom small-action messages are shifted about 35px left and overlap the `.topic-avatar` icon, or get cut off.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3275
+  }
+ ],
+ "stats": {}
+}

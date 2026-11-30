@@ -1,0 +1,277 @@
+{
+ "findings": [
+  {
+   "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+   "line": 207,
+   "title": "The rawTokenId null check tests grantType again instead of rawTokenId.",
+   "description": "`Objects.requireNonNull(grantType, \"Null rawTokenId not allowed\")` checks the wrong field. A null rawTokenId is accepted silently and later encoded as a token ID ending in the literal text \"null\" (e.g. \"onrtac:null\").",
+   "severity": "low",
+   "confidence": 0.9,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 207,
+     "title": "The rawTokenId null check tests grantType again instead of rawTokenId.",
+     "description": "`Objects.requireNonNull(grantType, \"Null rawTokenId not allowed\")` checks the wrong field. A null rawTokenId is accepted silently and later encoded as a token ID ending in the literal text \"null\" (e.g. \"onrtac:null\").",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 73,
+     "title": "Null check for rawTokenId checks grantType instead",
+     "description": "The fourth requireNonNull validates grantType a second time, so a null rawTokenId is accepted. encodeTokenId would then produce an ID ending in the literal \":null\" instead of failing fast.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 207,
+     "title": "The null check meant for rawTokenId tests grantType again, so a null rawTokenId gets through.",
+     "description": "The fourth `Objects.requireNonNull` call checks `grantType` a second time, using the message meant for rawTokenId. A null rawTokenId is therefore accepted without error, and `encodeTokenId` later produces an id ending in `:null` instead of failing fast.",
+     "severity": "low",
+     "confidence": 0.9,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 207,
+     "title": "The rawTokenId null check validates grantType a second time instead of rawTokenId.",
+     "description": "The fourth requireNonNull is called on `grantType` with the message for rawTokenId. A null rawTokenId is therefore accepted silently and later encoded as the literal 'xxxxxx:null' token ID instead of failing fast.",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 207,
+     "title": "The constructor checks grantType for null twice and never checks rawTokenId.",
+     "description": "The second requireNonNull has the message 'Null rawTokenId not allowed' but is passed grantType. A null rawTokenId is accepted silently and encoded as a token ID like 'onrtac:null'.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 207,
+     "title": "The null check meant for rawTokenId tests grantType a second time, so a null rawTokenId is let through.",
+     "description": "The second requireNonNull uses grantType with the message 'Null rawTokenId not allowed'. A null rawTokenId is accepted silently and later produces token IDs like 'onrtac:null' rather than failing fast.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/encode/AccessTokenContext.java",
+     "line": 73,
+     "title": "Copy-paste bug: the rawTokenId null check tests grantType instead.",
+     "description": "The fourth `Objects.requireNonNull` passes `grantType` again with the message \"Null rawTokenId not allowed\". As a result, a null `rawTokenId` is accepted without error and later encoded as `...:null`.",
+     "severity": "medium",
+     "confidence": 0.95,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6833333333333332,
+   "p": 0.8277
+  },
+  {
+   "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+   "line": 1125,
+   "title": "The isAccessTokenId matcher never checks the grant shortcut: it reads the wrong substring and its comparison is inverted.",
+   "description": "The grant shortcut sits at index 4-6 of the prefix, but the matcher reads `substring(3, 5)` (for \"onrtac\" that gives \"ta\"). It also returns false when the values are equal. As a result the grant-type check is a no-op, and every expectCodeToToken/expectRefresh/expectDeviceCodeToToken/expectAuthReqIdToToken assertion accepts a token ID with any grant shortcut, so wrong encodings go undetected.",
+   "severity": "medium",
+   "confidence": 0.9,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 1125,
+     "title": "The isAccessTokenId matcher never checks the grant shortcut: it reads the wrong substring and its comparison is inverted.",
+     "description": "The grant shortcut sits at index 4-6 of the prefix, but the matcher reads `substring(3, 5)` (for \"onrtac\" that gives \"ta\"). It also returns false when the values are equal. As a result the grant-type check is a no-op, and every expectCodeToToken/expectRefresh/expectDeviceCodeToToken/expectAuthReqIdToToken assertion accepts a token ID with any grant shortcut, so wrong encodings go undetected.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 1125,
+     "title": "The isAccessTokenId matcher reads the wrong substring and its comparison is inverted, so it accepts nearly any token ID.",
+     "description": "The grant shortcut sits at index 4\u20136 of the 6-character prefix, but the matcher takes `substring(3, 5)`. It also returns false when that substring *equals* the expected shortcut, the opposite of what it should do. As a result, tokens with the wrong grant shortcut pass, and the code-to-token, device, refresh and CIBA event assertions no longer check the encoded grant type at all.",
+     "severity": "medium",
+     "confidence": 0.93,
+     "source": "fresh-general"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 483,
+     "title": "isAccessTokenId matcher has an inverted condition and wrong substring offsets, so it never checks the grant shortcut",
+     "description": "The grant shortcut sits at chars 4-6 of the 6-char prefix, but the matcher reads substring(3, 5) and returns false when it EQUALS the expected shortcut. The substring spans the token-type and grant halves (e.g. \"ta\" from \"onrtac\"), so it practically never equals a shortcut and the matcher accepts any grant type; if fixed only for offset it would reject the correct ones.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 1129,
+     "title": "The `isAccessTokenId` matcher reads the wrong characters and has its grant-shortcut check inverted, so it never verifies the grant type.",
+     "description": "The grant shortcut is characters 4-5 of the prefix (`substring(4, 6)`), but the matcher reads `substring(3, 5)`, which straddles the token-type and grant shortcuts. It also returns false when they are equal instead of when they differ. As a result, token ids with the wrong grant type still pass, so the event assertions in the tests check nothing about the grant.",
+     "severity": "medium",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 1125,
+     "title": "The isAccessTokenId matcher reads the wrong characters and has its grant check inverted, so it never verifies the grant shortcut.",
+     "description": "The encoded prefix is `<st:2><tt:2><gt:2>`, so the grant shortcut is at substring(4,6), not substring(3,5). The matcher also returns false when the substring equals the expected shortcut. As a result, any token ID whose second part is a UUID passes, and the new expectCodeToToken, expectRefresh, CIBA and device assertions catch no regressions.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 483,
+     "title": "isAccessTokenId matcher reads the wrong characters and rejects matching grant shortcuts instead of mismatching ones.",
+     "description": "The grant shortcut sits at index 4\u20136 of the encoded prefix (session 0\u20132, token type 2\u20134), but the matcher uses substring(3, 5). It also returns false when the substring equals the expected shortcut, because the negation is missing. As a result it accepts token IDs with the wrong grant type and does not actually check that the encoded grant is correct.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 483,
+     "title": "The grant-shortcut check is inverted, so the matcher fails exactly when the grant shortcut matches.",
+     "description": "`if (items[0].substring(...).equals(expectedGrantShortcut)) return false;` rejects token IDs whose grant shortcut is the expected one and accepts every other one. It needs a `!`, as the describeTo text \"Not a Token ID with expected grant\" also suggests.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    },
+    {
+     "file": "testsuite/integration-arquillian/tests/base/src/test/java/org/keycloak/testsuite/AssertEvents.java",
+     "line": 483,
+     "title": "Off-by-one: substring(3, 5) reads the wrong characters for the grant shortcut.",
+     "description": "The encoded prefix is sessionType(0-2), tokenType(2-4) and grantType(4-6), so the grant shortcut is `substring(4, 6)`. `substring(3, 5)` takes the last tokenType char plus the first grant char (e.g. \"ta\" for \"onrtac\"), and the comment saying it starts at the \"4th char\" is wrong too. Together with the inverted condition, the assertion passes for any grant and tests nothing.",
+     "severity": "medium",
+     "confidence": 0.9,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6333333333333333,
+   "p": 0.7069
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+   "line": 140,
+   "title": "The client credentials grant never sets `Constants.GRANT_TYPE`, so its access token ids are encoded with the unknown grant 'na' instead of 'cc'.",
+   "description": "Unlike the password, authorization code, CIBA, device, refresh and token exchange flows, ClientCredentialsGrantType builds the token with `responseBuilder.generateAccessToken()` and never sets the grant-type attribute on the client session context. Service-account tokens therefore get ids like `trrtna:<uuid>`, even though a 'cc' shortcut is registered and the new unit test expects `...cc:` ids for client credentials.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 140,
+     "title": "The client credentials grant never sets `Constants.GRANT_TYPE`, so its access token ids are encoded with the unknown grant 'na' instead of 'cc'.",
+     "description": "Unlike the password, authorization code, CIBA, device, refresh and token exchange flows, ClientCredentialsGrantType builds the token with `responseBuilder.generateAccessToken()` and never sets the grant-type attribute on the client session context. Service-account tokens therefore get ids like `trrtna:<uuid>`, even though a 'cc' shortcut is registered and the new unit test expects `...cc:` ids for client credentials.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 141,
+     "title": "Client-credentials tokens (and other non-base grant paths) never set the GRANT_TYPE attribute, so they are encoded as grant \"na\".",
+     "description": "The attribute is only set in `OAuth2GrantTypeBase.createTokenResponse`, the password grant, refresh, pre-authorized code and standard token exchange. Client credentials, UMA/permission and legacy token exchange build tokens through `responseBuilder().generateAccessToken()` without it. Their token IDs therefore carry the unknown grant marker instead of their real shortcut (\"cc\", \"pg\", \"te\"), even though shortcuts exist for them.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/OAuth2GrantTypeBase.java",
+     "line": 109,
+     "title": "Grant type is only recorded on the createTokenResponse path, so client-credentials (and other direct) grants are encoded as unknown",
+     "description": "ClientCredentialsGrantType builds its token directly via tokenManager.responseBuilder(...).generateAccessToken() without calling createTokenResponse and never sets Constants.GRANT_TYPE on its ClientSessionContext. Its access token IDs are therefore encoded with grant \"na\" instead of \"cc\", even though the factory declares the \"cc\" shortcut; the UMA permission grant is likely affected the same way.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 140,
+     "title": "Client-credentials tokens are encoded with the unknown grant 'na' instead of 'cc'.",
+     "description": "ClientCredentialsGrantType calls tokenManager.responseBuilder(...).generateAccessToken() directly, not createTokenResponse, and never sets Constants.GRANT_TYPE on clientSessionCtx. DefaultTokenContextEncoderProvider therefore falls back to UNKNOWN, and every client-credentials access token gets an ID like 'trrtna:...' even though the 'cc' shortcut is registered and expected.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 122,
+     "title": "The client credentials grant never sets Constants.GRANT_TYPE, so its tokens are encoded with the unknown grant 'na' instead of 'cc'.",
+     "description": "Sibling grants set the clientSessionCtx GRANT_TYPE attribute before building the token: password, refresh, pre-authorized code, and the createTokenResponse-based grants. ClientCredentialsGrantType calls responseBuilder().generateAccessToken() without setting it. Its access token IDs therefore come out as 'trrtna:...' or 'onrtna:...', and the grant type the framework is meant to carry is lost. The new unit test expects 'trltcc' for these tokens.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 140,
+     "title": "The client credentials grant never sets the GRANT_TYPE attribute, so its access tokens are encoded with grant 'na' instead of 'cc'.",
+     "description": "ClientCredentialsGrantType builds tokens through tokenManager.responseBuilder(...).generateAccessToken() and never calls createTokenResponse or setAttribute(Constants.GRANT_TYPE, ...). The encoder therefore falls back to UNKNOWN, and service-account token IDs come out as e.g. 'trrtna:<uuid>' even though a 'cc' shortcut was defined for this grant (and the unit test expects it).",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/grants/ClientCredentialsGrantType.java",
+     "line": 140,
+     "title": "The client credentials grant never sets the GRANT_TYPE attribute, so its tokens are encoded with grant \"na\" instead of \"cc\".",
+     "description": "ClientCredentialsGrantType builds the token through `tokenManager.responseBuilder(...).generateAccessToken()` without calling `createTokenResponse` and without setting `Constants.GRANT_TYPE` on the clientSessionCtx. `DefaultTokenContextEncoderProvider` therefore falls back to UNKNOWN, and the newly added \"cc\" shortcut is never used.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4000000000000001,
+   "p": 0.485
+  },
+  {
+   "file": "services/src/test/java/org/keycloak/protocol/oidc/encode/DefaultTokenContextEncoderProviderTest.java",
+   "line": 77,
+   "title": "testIncorrectGrantType only passes because of a NullPointerException, not the intended validation error.",
+   "description": "The factory's `sessionFactory` is never set in the test, so when \"ac\" is missing from the map, `getGrantTypeByShortcut` calls `sessionFactory.getProviderFactoriesStream` and throws an NPE. Catching the broad `RuntimeException` hides this, so the IllegalArgumentException path for an unknown grant type is never exercised.",
+   "severity": "low",
+   "confidence": 0.85,
+   "source": "fresh-details",
+   "support": 2,
+   "members": [
+    {
+     "file": "services/src/test/java/org/keycloak/protocol/oidc/encode/DefaultTokenContextEncoderProviderTest.java",
+     "line": 77,
+     "title": "testIncorrectGrantType only passes because of a NullPointerException, not the intended validation error.",
+     "description": "The factory's `sessionFactory` is never set in the test, so when \"ac\" is missing from the map, `getGrantTypeByShortcut` calls `sessionFactory.getProviderFactoriesStream` and throws an NPE. Catching the broad `RuntimeException` hides this, so the IllegalArgumentException path for an unknown grant type is never exercised.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    },
+    {
+     "file": "services/src/test/java/org/keycloak/protocol/oidc/encode/DefaultTokenContextEncoderProviderTest.java",
+     "line": 1030,
+     "title": "testIncorrectGrantType passes because of an NPE, not because the unknown grant is rejected.",
+     "description": "The factory under test never gets a sessionFactory, so looking up the unknown shortcut \"ac\" falls through to `sessionFactory.getProviderFactoriesStream(...)` and throws a NullPointerException. The broad `catch (RuntimeException)` swallows it, so the test never checks the intended IllegalArgumentException path.",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-general"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.3041
+  }
+ ],
+ "stats": {}
+}

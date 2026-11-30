@@ -1,0 +1,273 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/spans/consumers/process/flusher.py",
+   "line": 254,
+   "title": "A hung flusher process is never killed before its replacement starts, because the type check never matches spawn-context processes.",
+   "description": "`self.mp_context.Process` creates `multiprocessing.context.SpawnProcess` objects. That class inherits from `BaseProcess`, not from `multiprocessing.Process`, so `isinstance(process, multiprocessing.Process)` is always False and `kill()` is skipped. The old code called `kill()` unconditionally. Now, when the health check finds a 'hang', the stuck process keeps running while a new process is started on the same shards. Both can then flush and produce the same segments, and orphaned processes pile up with each restart.",
+   "severity": "high",
+   "confidence": 0.8,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "A hung flusher process is never killed before its replacement starts, because the type check never matches spawn-context processes.",
+     "description": "`self.mp_context.Process` creates `multiprocessing.context.SpawnProcess` objects. That class inherits from `BaseProcess`, not from `multiprocessing.Process`, so `isinstance(process, multiprocessing.Process)` is always False and `kill()` is skipped. The old code called `kill()` unconditionally. Now, when the health check finds a 'hang', the stuck process keeps running while a new process is started on the same shards. Both can then flush and produce the same segments, and orphaned processes pile up with each restart.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 256,
+     "title": "A hung flusher process is no longer killed before its replacement starts, because the isinstance check never matches SpawnProcess.",
+     "description": "Processes are created with `multiprocessing.get_context(\"spawn\").Process`, so they are `SpawnProcess`. That class subclasses `BaseProcess`, not `multiprocessing.Process`, so `isinstance(process, multiprocessing.Process)` is always False and `kill()` is skipped. The old code called kill unconditionally. Now a hung (but alive) flusher keeps running next to the new one on the same shards and the same shared Values, which can cause duplicate segment flushes and produces, and leaks a process on every restart.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Hung flusher processes are never killed because the isinstance check never matches SpawnProcess",
+     "description": "Processes are created from the \"spawn\" context, so they are `SpawnProcess` instances, which subclass `BaseProcess` and not `multiprocessing.Process`; the isinstance check is always False. The base code called `kill()` unconditionally, so now a process detected as hung is left running and a second process is started for the same shards, causing concurrent flushing of the same queues (duplicate segments) and leaked processes.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Unhealthy spawn processes are never killed before restart because SpawnProcess is not a subclass of multiprocessing.Process.",
+     "description": "`mp_context.Process` creates `SpawnProcess` objects, which inherit from `BaseProcess` rather than `multiprocessing.Process`, so `isinstance(process, multiprocessing.Process)` is always False and `kill()` is skipped. The base code always called `kill()`. Now a hung flusher keeps running next to the replacement process on the same shards, so segments can be flushed twice and orphan processes pile up with each restart.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Unhealthy spawn processes are never killed before a replacement is started, because `isinstance(process, multiprocessing.Process)` is False for a SpawnProcess.",
+     "description": "Processes come from `multiprocessing.get_context(\"spawn\").Process`, so they are `SpawnProcess`. That class derives from `BaseProcess`, not from `multiprocessing.Process`, so the new guard always skips `kill()`. The old code called `kill()` unconditionally. When a process hangs, it keeps running next to its replacement on the same shards and the same shared Values, which can cause duplicate or concurrent flushes and leaks a process on every restart.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Unhealthy spawn processes are no longer killed before a replacement is started.",
+     "description": "The flusher creates processes with `multiprocessing.get_context(\"spawn\").Process`, which returns a `SpawnProcess`. `SpawnProcess` subclasses `BaseProcess`, not `multiprocessing.Process`, so `isinstance(process, multiprocessing.Process)` is always False and `kill()` is never called. Before this change, `kill()` was called unconditionally. Now a hung flusher keeps running next to its replacement and flushes the same shards, which can produce duplicate or conflicting segments and leak processes on every restart.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Hung flusher processes are never killed before a replacement is spawned, so orphaned processes pile up.",
+     "description": "The new `isinstance(process, multiprocessing.Process)` guard is always false for the `SpawnProcess` objects created by the spawn context, because `SpawnProcess` subclasses `BaseProcess`, not `multiprocessing.Process`. As a result, `kill()` is never called. A hung flusher (cause \"hang\") keeps running next to its replacement on the same shards, which leaks processes and Redis connections and can lead to concurrent or duplicate flushing of segments. The old code called `kill()` unconditionally.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-security"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 254,
+     "title": "Hung flusher processes are never killed, because the `isinstance(process, multiprocessing.Process)` check never matches a spawn-context process.",
+     "description": "The processes come from `get_context(\"spawn\").Process`, so they are `SpawnProcess` instances. `SpawnProcess` subclasses `BaseProcess`, not `multiprocessing.Process`, so this check is always False and `kill()` is skipped. When a process hangs, a replacement is started while the old one keeps running and flushing the same shards, so the processes are leaked and segments can be produced twice. The old code called `kill()` unconditionally.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.8000000000000002,
+   "p": 0.8824
+  },
+  {
+   "file": "tests/sentry/spans/consumers/process/test_consumer.py",
+   "line": 62,
+   "title": "Test's time.sleep(0.1) is a no-op because time.sleep is monkeypatched",
+   "description": "`test_basic` replaces `time.sleep` with a lambda that returns immediately, so the added \"give flusher threads time to process\" sleep does not wait at all. The test still races the flusher thread against `step.join()` setting `stopped`, so it can fail intermittently with no message flushed.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-mythos",
+   "support": 3,
+   "members": [
+    {
+     "file": "tests/sentry/spans/consumers/process/test_consumer.py",
+     "line": 62,
+     "title": "Test's time.sleep(0.1) is a no-op because time.sleep is monkeypatched",
+     "description": "`test_basic` replaces `time.sleep` with a lambda that returns immediately, so the added \"give flusher threads time to process\" sleep does not wait at all. The test still races the flusher thread against `step.join()` setting `stopped`, so it can fail intermittently with no message flushed.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "tests/sentry/spans/consumers/process/test_consumer.py",
+     "line": 62,
+     "title": "The added `time.sleep(0.1)` does nothing because the test monkeypatches `time.sleep` to a no-op.",
+     "description": "`monkeypatch.setattr(\"time.sleep\", lambda _: None)` replaces `time.sleep`, so the call meant to \"give flusher threads time to process\" returns immediately. The test is still racy and relies on join() timing.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "tests/sentry/spans/consumers/process/test_consumer.py",
+     "line": 403,
+     "title": "The new `time.sleep(0.1)` in `test_basic` does nothing, because the test has already replaced `time.sleep` with a no-op.",
+     "description": "`monkeypatch.setattr(\"time.sleep\", lambda _: None)` runs at the start of the test, so this call never waits and the flusher threads get no extra time. The test stays timing-dependent and can still be flaky. `test_flusher.py` avoids this by using `from time import sleep`.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.7000000000000001,
+   "p": 0.6828
+  },
+  {
+   "file": "src/sentry/spans/consumers/process/flusher.py",
+   "line": 199,
+   "title": "The `wait_produce` timer uses the tag key `shards`, while the other flusher metrics use `shard`.",
+   "description": "`spans.buffer.flusher.produce` and `segment_size_bytes` are tagged `shard`, but `spans.buffer.flusher.wait_produce` is tagged `shards`. Dashboards or queries that filter or group the per-shard metrics by `shard` will miss the `wait_produce` data.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-intent",
+   "support": 3,
+   "members": [
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 199,
+     "title": "The `wait_produce` timer uses the tag key `shards`, while the other flusher metrics use `shard`.",
+     "description": "`spans.buffer.flusher.produce` and `segment_size_bytes` are tagged `shard`, but `spans.buffer.flusher.wait_produce` is tagged `shards`. Dashboards or queries that filter or group the per-shard metrics by `shard` will miss the `wait_produce` data.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 199,
+     "title": "Inconsistent metric tag key \"shards\" vs \"shard\" on flusher timers",
+     "description": "`spans.buffer.flusher.wait_produce` is tagged with `shards` while the sibling `produce` and `segment_size_bytes` metrics use `shard`, so dashboards or alerts grouping the flusher metrics by `shard` will not see wait_produce broken down.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 199,
+     "title": "The `wait_produce` timer uses the tag key `shards`, while the other new flusher metrics use `shard`.",
+     "description": "`spans.buffer.flusher.produce` and `segment_size_bytes` are tagged with `shard`, but `spans.buffer.flusher.wait_produce` is tagged with `shards`. This looks like a copy-paste slip, and it makes the metrics hard to filter or group consistently.",
+     "severity": "low",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.65,
+   "p": 0.6053
+  },
+  {
+   "file": "src/sentry/spans/consumers/process/flusher.py",
+   "line": 341,
+   "title": "If the join deadline runs out, the remaining flusher processes are never terminated.",
+   "description": "When the timeout is used up while waiting on one process, the loop `break`s before calling `terminate()` on that process and on every later one. The base version always called `terminate()` after waiting. On rebalance or shutdown, the old flusher processes can keep flushing shards that a new consumer or flusher now owns.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "If the join deadline runs out, the remaining flusher processes are never terminated.",
+     "description": "When the timeout is used up while waiting on one process, the loop `break`s before calling `terminate()` on that process and on every later one. The base version always called `terminate()` after waiting. On rebalance or shutdown, the old flusher processes can keep flushing shards that a new consumer or flusher now owns.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 323,
+     "title": "join() stops at the deadline and skips the remaining processes without terminating them.",
+     "description": "When the timeout runs out partway through the loop, `break` leaves the loop. Every later process is never terminated and is left running after the strategy is joined. Only the waiting should be skipped once the deadline passes; terminate should still run for each process.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "join() skips terminating remaining flusher processes once the deadline passes",
+     "description": "When the timeout elapses, the loop breaks before reaching `terminate()` for the current and all later processes, whereas the base code always terminated the process after waiting. Any flusher that is slow to stop is left running after join returns (and the terminate call is itself ineffective because of the same SpawnProcess isinstance mismatch).",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "join() stops at the deadline with `break` and never terminates the remaining flusher processes.",
+     "description": "With a timeout, once the deadline passes the loop exits before `terminate()` is reached for every later process. The old code always made the terminate call after waiting. Those processes are left running past join(), for example across a rebalance. The same `isinstance(process, multiprocessing.Process)` check also stops `terminate()` from running for spawn processes.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "`join()` stops at the deadline without terminating the flusher processes that are left.",
+     "description": "When the timeout runs out, the loop `break`s. The remaining processes are never terminated and are left running while the consumer rebalances or shuts down. The old single-process code always reached its terminate step after the wait loop.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "`join` stops at the deadline without terminating the remaining flusher processes.",
+     "description": "If the deadline passes before every process has been handled, the loop `break`s. The processes that were not reached are never terminated. Previously, terminate was always attempted after the wait timed out.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 341,
+     "title": "`join()` breaks out of the loop once the deadline passes, so the remaining flusher processes are never terminated.",
+     "description": "After the timeout runs out partway through the loop, `break` skips `terminate()` for every process that has not been handled yet. Those processes are left running. The fix is to stop waiting after the deadline but still terminate every process.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.4193
+  },
+  {
+   "file": "src/sentry/spans/consumers/process/flusher.py",
+   "line": 346,
+   "title": "`terminate()` in `join()` never runs for spawned processes, for the same `isinstance` reason.",
+   "description": "`multiprocessing.Process` is not a base class of `SpawnProcess`, so this check is False for every spawned flusher process. Processes still alive after the deadline are never terminated. This check was already there before the PR, but it now affects every per-shard process. Check against `multiprocessing.process.BaseProcess` or `SpawnProcess` instead.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-details",
+   "support": 1,
+   "members": [
+    {
+     "file": "src/sentry/spans/consumers/process/flusher.py",
+     "line": 346,
+     "title": "`terminate()` in `join()` never runs for spawned processes, for the same `isinstance` reason.",
+     "description": "`multiprocessing.Process` is not a base class of `SpawnProcess`, so this check is False for every spawned flusher process. Processes still alive after the deadline are never terminated. This check was already there before the PR, but it now affects every per-shard process. Check against `multiprocessing.process.BaseProcess` or `SpawnProcess` instead.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.48333333333333334,
+   "p": 0.4099
+  }
+ ],
+ "stats": {}
+}

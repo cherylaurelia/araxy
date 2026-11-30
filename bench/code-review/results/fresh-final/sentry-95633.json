@@ -1,0 +1,381 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+   "line": 366,
+   "title": "Strategy close() shuts down the factory-owned queue pool, so every strategy created after a rebalance silently drops messages.",
+   "description": "The FixedQueuePool is created once in the factory and shared by every strategy that `create_with_partitions` returns, but `SimpleQueueProcessingStrategy.close()`/`terminate()` call `queue_pool.shutdown()`. That stops all worker threads and shuts down the queues. After the first partition revocation, the next strategy gets the dead pool. `queue.put` raises `queue.ShutDown`, which `submit`'s `except Exception` catches before marking the offset completed. The commit thread then commits offsets for messages that were never processed, which is data loss.",
+   "severity": "critical",
+   "confidence": 0.85,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 366,
+     "title": "Strategy close() shuts down the factory-owned queue pool, so every strategy created after a rebalance silently drops messages.",
+     "description": "The FixedQueuePool is created once in the factory and shared by every strategy that `create_with_partitions` returns, but `SimpleQueueProcessingStrategy.close()`/`terminate()` call `queue_pool.shutdown()`. That stops all worker threads and shuts down the queues. After the first partition revocation, the next strategy gets the dead pool. `queue.put` raises `queue.ShutDown`, which `submit`'s `except Exception` catches before marking the offset completed. The commit thread then commits offsets for messages that were never processed, which is data loss.",
+     "severity": "critical",
+     "confidence": 0.85,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 335,
+     "title": "Strategy close() shuts down the factory-wide shared queue pool, so after the first rebalance messages are silently dropped and committed.",
+     "description": "`SimpleQueueProcessingStrategy.close()`/`join()` calls `queue_pool.shutdown()`, but the pool belongs to the factory and every later strategy from `create_with_partitions` reuses it. After a rebalance, the workers are stopped and the queues are shut down, so `work_queue.put` raises `queue.ShutDown`. `submit()` catches that error and marks the offset complete, so messages are committed without ever being processed (data loss).",
+     "severity": "critical",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 338,
+     "title": "Strategy close/terminate shuts down the factory-owned shared queue pool, so messages are dropped after a rebalance",
+     "description": "The FixedQueuePool is created once in the factory and reused by every strategy from create_with_partitions, but close()/join()/terminate() shut it down. After the first rebalance the new strategy's queue.put raises queue.ShutDown, which submit()'s `except Exception` swallows and then marks the offset complete, so every later message is silently skipped and its offset committed, with all worker threads already dead.",
+     "severity": "critical",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 338,
+     "title": "Strategy close/join shuts down the factory-wide shared queue pool, so every strategy created after a rebalance silently drops messages.",
+     "description": "`SimpleQueueProcessingStrategy.close()` (and `join()`/`terminate()`) calls `self.queue_pool.shutdown()` on the `FixedQueuePool` that the factory owns and hands to every new strategy. After the first partition revocation, `create_with_partitions` gives the new strategy that already-shut-down pool. From then on `work_queue.put` raises `queue.ShutDown`, and the `except` in `submit` marks the offset complete, so messages are committed without ever being processed. Stale outstanding offsets from the old assignment also stay in the shared `OffsetTracker`.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 338,
+     "title": "Strategy close() shuts down the factory-wide queue pool, so strategies created after a rebalance drop every message.",
+     "description": "The factory creates `FixedQueuePool` once in `__init__` and passes it to every strategy, but `SimpleQueueProcessingStrategy.close()`/`join()` call `queue_pool.shutdown()`. Arroyo closes the strategy on each partition revocation and then calls `create_with_partitions` again. After that, `work_queue.put` raises `queue.ShutDown` in the new strategy's `submit`, the except branch marks the offset complete, and the message is committed without ever being processed (silent data loss).",
+     "severity": "critical",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 338,
+     "title": "Closing the strategy also shuts down the queue pool the factory shares, so after a rebalance messages are dropped and their offsets committed.",
+     "description": "Arroyo calls close()/join() on the old strategy at every partition revocation, and that shuts down the factory-owned FixedQueuePool's queues and stops its workers. The next create_with_partitions passes in the same dead pool. Each later submit then raises queue.ShutDown from put(), the except branch marks the offset complete, and the message is committed without ever being processed.",
+     "severity": "critical",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 366,
+     "title": "After the first rebalance, every message is dropped and its offset committed without being processed, because the strategy shuts down the factory's shared queue pool.",
+     "description": "`SimpleQueueProcessingStrategy.close()` calls `queue_pool.shutdown()` on the `FixedQueuePool`, but the factory owns that pool and keeps reusing it (`factory.queue_pool` is not reset). On the next partition assignment, `submit()` hits `queue.ShutDown` on `put` (or the workers have already exited). The broad `except` then marks the offset complete, so uptime results are thrown away without notice, the offsets are committed anyway, and monitor alerts are missed until the process restarts.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-security"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 338,
+     "title": "Strategy close() shuts down the factory-wide shared queue pool, so the strategy built after a rebalance drops every message.",
+     "description": "`queue_pool` is created once in `ResultsStrategyFactory.__init__` and passed to every strategy from `create_with_partitions`. Arroyo calls `close()`/`join()` when partitions are revoked, and that shuts down all queues and workers. The next strategy reuses the dead pool: `put` raises `queue.ShutDown`, the broad `except` in `submit` logs it and marks the offset complete, and the messages are committed without ever being processed.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.45,
+   "p": 0.7042
+  },
+  {
+   "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+   "line": 372,
+   "title": "join() neither waits for queued or in-flight work nor does a final commit before returning.",
+   "description": "Arroyo siblings' `join()` drains pending work and does a forced final commit. Here `join` just calls `close()`, which stops the commit loop without a last commit. It also sets `worker.shutdown=True` before shutting down the queues, so workers exit with items still queued. On every rebalance or shutdown, work completed since the last 1s tick is not committed, and items still in the queues are abandoned, so they are reprocessed later.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-siblings",
+   "support": 5,
+   "members": [
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 372,
+     "title": "join() neither waits for queued or in-flight work nor does a final commit before returning.",
+     "description": "Arroyo siblings' `join()` drains pending work and does a forced final commit. Here `join` just calls `close()`, which stops the commit loop without a last commit. It also sets `worker.shutdown=True` before shutting down the queues, so workers exit with items still queued. On every rebalance or shutdown, work completed since the last 1s tick is not committed, and items still in the queues are abandoned, so they are reprocessed later.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 129,
+     "title": "On shutdown, the workers stop right after their current item and the commit thread is stopped first, so completed work is never committed.",
+     "description": "`close()` stops the commit thread before shutting down the pool, and the workers exit as soon as the `shutdown` flag is set. Items that finish after the last commit, plus everything still queued, are never committed, so `join()` does not drain in-flight work. On every rebalance or shutdown, all of that is reprocessed (duplicate processing).",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 345,
+     "title": "join() ignores in-flight work and does no final commit",
+     "description": "join() stops the commit thread first and never waits for the queues to drain or commits the offsets that completed, and it ignores the timeout argument. On shutdown or rebalance up to a second or more of processed results are left uncommitted and get reprocessed, while items still queued for revoked partitions are processed later by another strategy instance.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 336,
+     "title": "close() stops the commit thread before workers drain, so already-processed offsets are never committed on shutdown.",
+     "description": "`close()` sets the shutdown event and joins the commit thread before shutting down the pool. It also sets `worker.shutdown = True`, so workers stop after their current item and leave the rest of the queue unprocessed. No final commit is made for the offsets that did finish, so they are reprocessed (duplicate results) after restart or rebalance.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 336,
+     "title": "close() stops the commit thread before the pool drains, so offsets finished during shutdown are never committed.",
+     "description": "`close()` sets `shutdown_event` and joins the commit thread first, and only then shuts down the queue pool. Nothing commits offsets that complete after the last 1-second commit tick or while workers drain, so on every shutdown or rebalance already-processed messages are re-consumed. `join()` also ignores its `timeout` argument.",
+     "severity": "medium",
+     "confidence": 0.65,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.458
+  },
+  {
+   "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+   "line": 213,
+   "title": "Queues have no size limit and poll() never applies backpressure, so memory grows without limit.",
+   "description": "`queue.Queue()` is created with no maxsize, and `submit`/`poll` never raise MessageRejected. This is unlike RunTaskInThreads/RunTaskWithMultiprocessing, which cap pending work. When processing is slower than consumption, the consumer keeps pulling messages from Kafka and holding every message and offset in memory until it is OOM-killed, even though the docstring promises 'Natural backpressure when queues fill up'.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 213,
+     "title": "Queues have no size limit and poll() never applies backpressure, so memory grows without limit.",
+     "description": "`queue.Queue()` is created with no maxsize, and `submit`/`poll` never raise MessageRejected. This is unlike RunTaskInThreads/RunTaskWithMultiprocessing, which cap pending work. When processing is slower than consumption, the consumer keeps pulling messages from Kafka and holding every message and offset in memory until it is OOM-killed, even though the docstring promises 'Natural backpressure when queues fill up'.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 185,
+     "title": "The work queues are unbounded, so there is no backpressure and memory can grow without limit.",
+     "description": "Each `queue.Queue()` is created without `maxsize`, and `submit` never raises `MessageRejected`. When processing is slower than consumption, the consumer keeps pulling messages from Kafka and buffering them in memory without limit. The docstring promises natural backpressure, but this can lead to OOM under load or on a slow downstream.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 185,
+     "title": "Work queues are unbounded, so there is no backpressure despite the documented guarantee",
+     "description": "Each queue is created with `queue.Queue()` and no maxsize, and submit() never raises MessageRejected. When workers are slower than the consumer, the whole backlog is pulled into memory until the process runs out of memory, contrary to the docstring's 'natural backpressure when queues fill up'.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 185,
+     "title": "Work queues have no size limit, so there is no backpressure and memory can grow without limit.",
+     "description": "Each worker queue is created with `queue.Queue()` and no maxsize, and `submit`/`poll` never raise `MessageRejected`. If processing is slower than consumption, the consumer keeps pulling messages from Kafka into memory with no cap. This contradicts the docstring's promise of 'natural backpressure when queues fill up'.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 212,
+     "title": "Queues have no size limit, so there is no backpressure and memory can grow without limit.",
+     "description": "`queue.Queue()` is created without `maxsize`, and `submit` never raises `MessageRejected`. When processing is slower than consumption, the consumer keeps pulling messages into memory with no limit. The docstring promises 'natural backpressure' that does not exist.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 185,
+     "title": "Work queues have no size limit, so the promised 'natural backpressure' never happens.",
+     "description": "Each queue is a plain queue.Queue() with no maxsize, and neither submit() nor poll() ever raises MessageRejected. If processing is slower than consumption, the consumer keeps reading from Kafka and the backlog in memory grows without limit.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 213,
+     "title": "The work queues have no size limit and nothing applies backpressure, so a slow processor lets memory grow until the consumer runs out of it.",
+     "description": "`queue.Queue()` is created without `maxsize`, and `submit()` never blocks or raises `MessageRejected`. When result processing slows down (for example, slow DB or Redis calls, or a hot subscription key that hashes every message to one worker), the consumer keeps pulling from Kafka and buffering decoded messages without limit. The docstring promises 'natural backpressure', but nothing provides it.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-security"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 185,
+     "title": "The queues are unbounded, so the docstring's claim of 'natural backpressure when queues fill up' is wrong.",
+     "description": "`queue.Queue()` is created without `maxsize`, so `put` never blocks and `submit` never raises `MessageRejected`. If processing is slower than consumption, memory grows without limit, contrary to the strategy docstring.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.4194
+  },
+  {
+   "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+   "line": 315,
+   "title": "Offsets are committed from a background thread, not from the arroyo main thread inside poll()/join().",
+   "description": "Sibling strategies (CommitOffsets, RunTaskInThreads) only call `commit` from `poll`/`join` on the consumer thread. Here `_commit_loop` calls arroyo's `Commit` callable from its own thread, which races with the StreamProcessor's internal offset staging and rebalancing state. After revocation, staging offsets for partitions that are no longer assigned raises a ConsumerError. That error is swallowed and the commit is retried every second, and because the tracker includes the revoked partitions, other partitions in the same batch may never get committed either.",
+   "severity": "high",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 8,
+   "members": [
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 315,
+     "title": "Offsets are committed from a background thread, not from the arroyo main thread inside poll()/join().",
+     "description": "Sibling strategies (CommitOffsets, RunTaskInThreads) only call `commit` from `poll`/`join` on the consumer thread. Here `_commit_loop` calls arroyo's `Commit` callable from its own thread, which races with the StreamProcessor's internal offset staging and rebalancing state. After revocation, staging offsets for partitions that are no longer assigned raises a ConsumerError. That error is swallowed and the commit is retried every second, and because the tracker includes the revoked partitions, other partitions in the same batch may never get committed either.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "The Arroyo commit callback is called from a background thread, which is not thread-safe.",
+     "description": "`_commit_loop` runs in its own thread and calls the Arroyo `commit` callable, which stages and commits offsets on the KafkaConsumer. The main thread is using that consumer at the same time for poll, rebalance callbacks and its own commits. Arroyo's consumer and StreamProcessor state are not built for concurrent access, so this can race and corrupt the staged offsets or raise errors during rebalances.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "Offsets are committed from a background thread, concurrently with the consumer's main thread",
+     "description": "_commit_loop calls arroyo's commit callback from its own daemon thread, but that callback and the underlying Kafka consumer state are only meant to be used from the StreamProcessor thread during poll/submit. It races with the main loop's own offset staging and commit policy state, and can commit for partitions that have just been revoked.",
+     "severity": "high",
+     "confidence": 0.55,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "Arroyo's commit callback is called from a background thread, not the consumer thread.",
+     "description": "`_commit_loop` runs in its own daemon thread and calls arroyo's `Commit` callback directly. That callback changes StreamProcessor/KafkaConsumer state that isn't thread-safe and is also used by the poll loop. It can race with assignment and revocation and attempt to stage offsets for partitions that are no longer assigned; those errors get swallowed and logged every second. Other strategies hand offsets to arroyo from `submit`/`poll` on the consumer thread.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "Arroyo's Commit callback is called from a background thread instead of the consumer's main thread.",
+     "description": "`_commit_loop` runs on its own thread and calls `commit()`. That updates StreamProcessor commit-policy state and the KafkaConsumer's staged-offsets dict while the main thread polls and commits them. Arroyo's commit path is not thread-safe, so this can race (for example, the dict changes size during iteration, or staged offsets are lost). Commits should be collected and made from `poll()`/`submit()` on the main thread.",
+     "severity": "high",
+     "confidence": 0.65,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "Offsets are committed from a background thread rather than arroyo's main consumer thread.",
+     "description": "_commit_loop calls arroyo's Commit callback from its own daemon thread, while the StreamProcessor is polling and staging offsets on the main thread. Arroyo's commit and the Kafka consumer are not thread-safe. The loop can also commit offsets for partitions that were just revoked, which can race with or break the rebalance.",
+     "severity": "high",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 315,
+     "title": "The Arroyo commit callback runs on a background thread, while Arroyo expects it to run on the consumer's main thread.",
+     "description": "`_commit_loop` calls `commit_function`, which wraps Arroyo's `commit`, from its own daemon thread. It also keeps committing after a rebalance for partitions the consumer may no longer own, because `OffsetTracker` state is never cleared when partitions are revoked. This can corrupt the stream processor's pending-commit state, or commit stale offsets for revoked partitions, causing messages to be skipped or reprocessed.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-security"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 287,
+     "title": "The Arroyo commit callback is called from a background thread instead of from submit()/poll().",
+     "description": "`_commit_loop` calls `commit_function`, which is Arroyo's `Commit` callable, from its own thread, while Arroyo expects commits on the consumer's main thread in `poll`/`submit`. This races with the StreamProcessor's internal state and the KafkaConsumer, which is not thread-safe. After a revocation it can also stage offsets for partitions that are no longer assigned; that raises, gets logged, and is retried every second.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3983
+  },
+  {
+   "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+   "line": 89,
+   "title": "Commits stall forever when Kafka offsets are not contiguous.",
+   "description": "`get_committable_offsets` only moves forward through offsets it has seen one after another and stops at the first offset it never received. Kafka offsets can legitimately skip numbers (transaction control markers, compaction, retention, or a reassigned partition that resumes past a hole). Once that happens on a partition, nothing past the hole is ever committed again, and `all_offsets` grows without limit.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-contracts",
+   "support": 5,
+   "members": [
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 89,
+     "title": "Commits stall forever when Kafka offsets are not contiguous.",
+     "description": "`get_committable_offsets` only moves forward through offsets it has seen one after another and stops at the first offset it never received. Kafka offsets can legitimately skip numbers (transaction control markers, compaction, retention, or a reassigned partition that resumes past a hole). Once that happens on a partition, nothing past the hole is ever committed again, and `all_offsets` grows without limit.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 89,
+     "title": "Commits require strictly contiguous offsets, so any natural Kafka offset gap blocks commits forever.",
+     "description": "`get_committable_offsets` stops at the first offset number it has not seen. Kafka partitions often have gaps, for example from transaction control markers or log compaction. Once such a gap sits right after `last_committed`, nothing on that partition is ever committed again, and the tracker's sets keep growing.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 90,
+     "title": "A non-contiguous offset permanently stalls commits for the partition",
+     "description": "get_committable_offsets stops at the first offset that is absent from all_offsets, assuming Kafka offsets are dense. If an offset is legitimately missing (compaction, transaction markers, or a message that never reaches submit), nothing past it is ever committed, and all_offsets grows without bound while the range scan gets slower each second.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 93,
+     "title": "Commits stop for good when Kafka offsets are not contiguous.",
+     "description": "`get_committable_offsets` stops at the first offset number it hasn't seen since the last commit. Kafka offsets can have permanent gaps (transaction control markers, compacted topics), and the missing offset will never arrive. When that happens, no further offset is committed for that partition, and `all_offsets`/`outstanding` keep growing.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/remote_subscriptions/consumers/queue_consumer.py",
+     "line": 89,
+     "title": "Commits stall permanently when a partition's Kafka offsets are not contiguous.",
+     "description": "get_committable_offsets stops at the first offset number it never saw. Kafka offsets can legitimately skip numbers (transaction markers, compacted topics), so any such gap blocks every later commit for that partition until restart, and consumer lag grows.",
+     "severity": "medium",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.2833333333333333,
+   "p": 0.3117
+  }
+ ],
+ "stats": {}
+}

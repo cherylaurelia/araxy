@@ -1,0 +1,499 @@
+{
+ "findings": [
+  {
+   "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+   "line": 11,
+   "severity": "high",
+   "title": "The migration crashes when no `embed_category` row exists, because it indexes `[0]` on an empty result.",
+   "description": "Default site settings are not stored in `site_settings`, so on most sites (those that never set `embed_category`, or whose name doesn't match a category) the SELECT returns no rows. `PG::Result#[](0)` then raises IndexError (or `nil['id']` fails), the migration aborts, and the deploy is blocked. The fallback to `uncategorized_category_id` on the next line never runs.",
+   "confidence": 0.75,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "severity": "high",
+     "title": "The migration crashes when no `embed_category` row exists, because it indexes `[0]` on an empty result.",
+     "description": "Default site settings are not stored in `site_settings`, so on most sites (those that never set `embed_category`, or whose name doesn't match a category) the SELECT returns no rows. `PG::Result#[](0)` then raises IndexError (or `nil['id']` fails), the migration aborts, and the deploy is blocked. The fallback to `uncategorized_category_id` on the next line never runs.",
+     "confidence": 0.75,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "The migration crashes when no `embed_category` setting matches a category.",
+     "description": "`execute(...)[0]['id']` assumes the join returns a row. On a site that never set `embed_category` (it defaults to '', so usually no row is stored), or whose value doesn't match a category name, the result is empty. `[0]` then raises IndexError or returns nil, and the whole migration aborts on deploy.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "Migration crashes when embed_category setting is unset or matches no category",
+     "description": "`execute(...)[0]['id']` indexes the first row of a result that is empty whenever the `embed_category` site setting was never set (the default) or does not match a category name; PG::Result#[] raises on an out-of-range row, so the migration aborts on most installs. The fallback query for `uncategorized_category_id` on line 15 has the same unguarded `[0]`.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "The migration crashes when no `embed_category` site setting row exists.",
+     "description": "`embed_category` defaults to '' and is only stored in `site_settings` if an admin changed it. On most sites the SELECT returns no rows, so `[0]['id']` raises (IndexError, or NoMethodError on nil) and the migration aborts before the uncategorized fallback is reached. The same happens when the stored name doesn't match any category.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "The migration crashes when no `embed_category` row exists in site_settings.",
+     "description": "The join query returns no rows on fresh installs and on any site that never set `embed_category`. Calling `[0]['id']` on that empty PG::Result raises an error (IndexError, or NoMethodError on nil), so `db:migrate` aborts before the `category_id == 0` fallback is reached.",
+     "severity": "critical",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "Migration crashes when the embed_category site setting has never been set",
+     "description": "`execute(...)[0]['id']` is called on the category lookup with no check that a row came back. On a site that never changed `embed_category` from its default, there is no matching site_settings row, so `[0]` raises an IndexError or returns nil and `['id']` fails. The migration then aborts, so the `category_id == 0` fallback is never reached.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 11,
+     "title": "The migration crashes when no `embed_category` setting matches a category.",
+     "description": "The `SELECT ... WHERE s.name = 'embed_category'` returns no rows on any site that never set `embed_category` (it defaulted to ''). `[0]['id']` is then called on an empty PG::Result and raises, so the migration aborts. The `uncategorized_category_id` lookup on line 15 has the same unguarded `[0]['value']`.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5666666666666668,
+   "p": 0.7662
+  },
+  {
+   "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+   "line": 25,
+   "severity": "medium",
+   "title": "Old host values are inserted raw, without the normalization and quoting the model applies, so migrated hosts stop matching.",
+   "description": "The old setting accepted values like `http://eviltrout.com` or `https://example.com/1234` (the old code and specs stripped the scheme at lookup time). This migration copies them verbatim, so `record_for_host`'s `lower(host) = 'eviltrout.com'` never matches and embedding breaks for those sites after upgrade. Interpolating `'#{h}'` without quoting also makes the migration fail on any value containing a quote, and trailing `\\r` from CRLF input is kept.",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "severity": "medium",
+     "title": "Old host values are inserted raw, without the normalization and quoting the model applies, so migrated hosts stop matching.",
+     "description": "The old setting accepted values like `http://eviltrout.com` or `https://example.com/1234` (the old code and specs stripped the scheme at lookup time). This migration copies them verbatim, so `record_for_host`'s `lower(host) = 'eviltrout.com'` never matches and embedding breaks for those sites after upgrade. Interpolating `'#{h}'` without quoting also makes the migration fail on any value containing a quote, and trailing `\\r` from CRLF input is kept.",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Migrated hosts are inserted raw, so prefixed entries no longer match and quotes break the SQL.",
+     "description": "The old `embeddable_hosts` setting accepted values like `http://eviltrout.com`, `https://example.com/1234` or lines with trailing `\\r`. The migration copies them verbatim and skips the model's normalization, so `record_for_host` (which compares against the bare `uri.host`) never matches them and embedding silently breaks after upgrade. The values are also interpolated into SQL without quoting or escaping.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-general"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Migrated hosts are inserted raw: not normalised and interpolated unescaped into SQL",
+     "description": "Old setting values such as `http://example.com` or `https://example.com/path` (previously accepted and matched) are inserted verbatim, bypassing the model's protocol/path stripping, so `record_for_host` (which compares against the bare URI host) never matches them and embedding silently stops working for those hosts after upgrade. The value is also string-interpolated into the INSERT, so a host containing a quote breaks the migration.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Migrated hosts are inserted raw, so entries with a scheme or path never match again.",
+     "description": "The old `allows_embeddable_host?` accepted entries like `http://discourse.org` or `https://example.com/1234` by stripping the scheme or parsing the URI. The migration inserts each line verbatim with raw SQL, which skips the model's before_validation normalization. `record_for_host` compares against the bare `uri.host`, so these sites silently lose embedding after upgrading. Interpolating `#{h}` into SQL also breaks on values that contain quotes or stray whitespace/CR characters.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "The migration copies old host values as-is, so entries with a scheme or path stop matching.",
+     "description": "The old `allows_embeddable_host?` accepted entries like `http://discourse.org` by taking `URI(h).host`. The migration inserts the raw string, which skips the model's `before_validation` stripping. `EmbeddableHost.record_for_host` compares `lower(host)` to the bare `uri.host`, so after the upgrade those sites get 'invalid referer host' and embedding stops working.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Migrated hosts keep their http(s):// prefix, whitespace and paths, so existing embeds stop working",
+     "description": "The old setting accepted entries like `http://eviltrout.com` or `https://example.com/1234`, and the old code normalised them when matching. The migration inserts each raw line unchanged and skips the model's before_validation trimming. `record_for_host` compares against the bare `uri.host`, so these migrated hosts never match and embedding breaks after upgrade. The host is also put into the SQL string without quoting.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Migrated hosts keep their protocol and path, so lookups no longer match them.",
+     "description": "The old `embeddable_hosts` setting accepted values like `http://eviltrout.com` or `https://example.com/1234`, and the old code stripped the scheme when comparing. This raw SQL insert skips the model's `before_validation` normalisation, so those values are stored as-is. `record_for_host` compares against the bare `uri.host`, so these hosts stop working after the upgrade. The value is also interpolated without quoting, and blank or whitespace lines are inserted unchanged.",
+     "severity": "high",
+     "confidence": 0.7,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.48333333333333334,
+   "p": 0.5959
+  },
+  {
+   "file": "app/models/embeddable_host.rb",
+   "line": 347,
+   "severity": "low",
+   "title": "`record_for_host` lowercases the stored host but not the incoming one.",
+   "description": "`where(\"lower(host) = ?\", host)` compares against `uri.host`, which keeps its original case. A referer or embed URL like `http://EvilTrout.com/...` is rejected even though `eviltrout.com` is configured. The fix is to downcase `host` before the query.",
+   "confidence": 0.4,
+   "source": "fresh-siblings",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "severity": "low",
+     "title": "`record_for_host` lowercases the stored host but not the incoming one.",
+     "description": "`where(\"lower(host) = ?\", host)` compares against `uri.host`, which keeps its original case. A referer or embed URL like `http://EvilTrout.com/...` is rejected even though `eviltrout.com` is configured. The fix is to downcase `host` before the query.",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "title": "The host lookup is only half case-insensitive and ignores ports.",
+     "description": "The query compares `lower(host)` with the un-lowercased `uri.host`, so a referer like `http://EvilTrout.com` is rejected. Also, the validation explicitly allows a port (`example.com:8080`) and the port is kept when saved. The lookup uses `uri.host`, which never includes the port, so any host saved with a port can never match and embedding from it is always denied.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 17,
+     "title": "Host lookup lowercases only the column, not the incoming host",
+     "description": "`where(\"lower(host) = ?\", host)` compares the lowercased stored value against the unmodified `uri.host`, so a referer or embed URL with any uppercase letters in its host (e.g. `http://EvilTrout.com/`) is rejected even though the host is whitelisted. The validation also accepts a `:port` suffix, but `uri.host` never includes the port, so any host saved with a port can never match.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "title": "The host lookup lowercases only the stored value, so mixed-case referers are rejected.",
+     "description": "`where(\"lower(host) = ?\", host)` lowercases the column but passes `uri.host` unchanged. Ruby's URI keeps the case, so a referer like `http://EvilTrout.com/page` never matches a stored `eviltrout.com`, even though the query was clearly meant to be case-insensitive.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "title": "Host lookup lowercases the stored value but not the value it is compared to.",
+     "description": "The query is `lower(host) = ?`, but `uri.host` from the referer is not downcased. A referer or URL with uppercase letters in the host never matches an allowed host, even though the format validation accepts any case.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "title": "Host lookup lowercases the stored value but not the incoming host",
+     "description": "`where(\"lower(host) = ?\", host)` lowercases the column, but `uri.host` is not downcased. A referer or embed URL with uppercase letters (e.g. `http://EvilTrout.com/...`) is therefore rejected, and an exact match that the old code accepted now fails. The incoming host should be downcased too.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 347,
+     "title": "The host lookup lowercases the column but not the incoming host.",
+     "description": "`where(\"lower(host) = ?\", host)` lowercases only the stored value. Ruby's `URI#host` keeps the original case, so a referer or embed URL like `http://EvilTrout.com/...` is rejected even though the host is registered. The argument should be `host.downcase`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.3963
+  },
+  {
+   "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+   "line": 558,
+   "title": "The migration builds its INSERT by putting stored embeddable_hosts values straight into the SQL string.",
+   "description": "Each line of the old `embeddable_hosts` site setting goes into the SQL as `'#{h}'` with no quoting or escaping. A stored value that contains a single quote breaks the migration, and a crafted value runs arbitrary SQL during deploy. Only admins could set this value, so the realistic risk is low; quote it with `connection.quote(h)` or use a parameterized insert.",
+   "severity": "low",
+   "confidence": 0.4,
+   "source": "fresh-security",
+   "support": 2,
+   "members": [
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 558,
+     "title": "The migration builds its INSERT by putting stored embeddable_hosts values straight into the SQL string.",
+     "description": "Each line of the old `embeddable_hosts` site setting goes into the SQL as `'#{h}'` with no quoting or escaping. A stored value that contains a single quote breaks the migration, and a crafted value runs arbitrary SQL during deploy. Only admins could set this value, so the realistic risk is low; quote it with `connection.quote(h)` or use a parameterized insert.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-security"
+    },
+    {
+     "file": "db/migrate/20150818190757_create_embeddable_hosts.rb",
+     "line": 25,
+     "title": "Host values are put into the INSERT SQL without escaping.",
+     "description": "Each entry from the old setting goes into the SQL string inside single quotes with no escaping. Any value containing a quote (or stray whitespace or `\\r` from editing) either breaks the migration or is stored in a form that never matches.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.3725
+  },
+  {
+   "file": "app/models/embeddable_host.rb",
+   "line": 6,
+   "title": "`before_validation` crashes when `host` is nil.",
+   "description": "`self.host.sub!` raises NoMethodError if `host` is nil, for example when `EmbeddableHost.new` is validated without a host or the admin API is called without `embeddable_host[host]`. The request then returns a 500 instead of a validation error.",
+   "severity": "low",
+   "confidence": 0.55,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 6,
+     "title": "`before_validation` crashes when `host` is nil.",
+     "description": "`self.host.sub!` raises NoMethodError if `host` is nil, for example when `EmbeddableHost.new` is validated without a host or the admin API is called without `embeddable_host[host]`. The request then returns a 500 instead of a validation error.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 6,
+     "title": "before_validation crashes with NoMethodError when host is nil",
+     "description": "`self.host.sub!` is called unconditionally, so validating a record with no host (e.g. `EmbeddableHost.new.valid?`, or a create/update request without `embeddable_host[host]`) raises NoMethodError and yields a 500 instead of a validation error.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 336,
+     "title": "before_validation calls `sub!` on a nil host and raises instead of failing validation.",
+     "description": "If the admin endpoint is called without `embeddable_host[host]`, `host` is nil and `self.host.sub!` raises NoMethodError, giving a 500 instead of a validation error. `save_host` also fails with a 500 when the `embeddable_host` param is missing entirely.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 336,
+     "title": "`before_validation` calls `sub!` on `host` without checking for nil.",
+     "description": "If a create or update request has no `embeddable_host[host]`, or `EmbeddableHost.new` is validated without a host, `self.host` is nil. `nil.sub!` then raises NoMethodError, so the request returns a 500 instead of a validation error.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 336,
+     "severity": "low",
+     "title": "`before_validation` calls `sub!` on `host` without a nil check, so validation raises instead of failing cleanly.",
+     "description": "For `EmbeddableHost.new` without a host (or with an explicit nil), `valid?`/`save` raises NoMethodError instead of adding a format error, so `render_json_error` never runs.",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 336,
+     "title": "before_validation crashes with NoMethodError when host is nil",
+     "description": "`self.host.sub!` is called without a nil guard. A create or update request that omits `host` raises a 500 error instead of returning a validation error.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/models/embeddable_host.rb",
+     "line": 336,
+     "title": "The `before_validation` callback raises NoMethodError when `host` is nil.",
+     "description": "`self.host.sub!` runs before validation without a nil check. Creating or updating a host without a `host` param (for example `params[:embeddable_host][:host]` missing) raises a 500 error instead of returning a validation error.",
+     "severity": "medium",
+     "confidence": 0.65,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.3709
+  },
+  {
+   "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+   "line": 15,
+   "title": "update/destroy dereference nil when the host id does not exist",
+   "description": "`EmbeddableHost.where(id: params[:id]).first` returns nil for an unknown or already-deleted id, and `host.destroy` / `save_host(nil)` then raise NoMethodError (500) instead of returning a 404. This happens, for example, when two admins delete the same host.",
+   "severity": "low",
+   "confidence": 0.5,
+   "source": "fresh-mythos",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 15,
+     "title": "update/destroy dereference nil when the host id does not exist",
+     "description": "`EmbeddableHost.where(id: params[:id]).first` returns nil for an unknown or already-deleted id, and `host.destroy` / `save_host(nil)` then raise NoMethodError (500) instead of returning a 404. This happens, for example, when two admins delete the same host.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 259,
+     "title": "`update` and `destroy` crash with a 500 when the id doesn't exist.",
+     "description": "`EmbeddableHost.where(id: ...).first` returns nil for an unknown id, and the next call (`host.host=` or `host.destroy`) raises NoMethodError instead of returning 404.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 259,
+     "title": "update and destroy raise NoMethodError when the host id doesn't exist.",
+     "description": "`EmbeddableHost.where(id: params[:id]).first` returns nil for an unknown or already-deleted id. `save_host(nil)` or `host.destroy` then raises a 500 instead of returning not-found. For example, deleting the same host from two tabs triggers this.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 15,
+     "title": "Update and destroy crash when the host id doesn't exist.",
+     "description": "`EmbeddableHost.where(id:).first` returns nil for an unknown or already-deleted id. `host.destroy` (and `save_host` on update) then raises NoMethodError and returns a 500 instead of a 404.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 259,
+     "severity": "medium",
+     "title": "`update` and `destroy` use `where(...).first`, so an unknown id gives a 500 instead of a 404.",
+     "description": "The sibling `Admin::PermalinksController` uses `Model.find` in a before_filter, which returns a 404. Here a missing or already-deleted id gives `nil`, and `save_host(nil)` or `nil.destroy` raises NoMethodError and returns a 500.",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 259,
+     "title": "Update/destroy of a nonexistent host raises a 500 error instead of a 404",
+     "description": "`EmbeddableHost.where(id: ...).first` can return nil. When it does, `save_host(nil)` or `host.destroy` raises NoMethodError instead of returning not found.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/controllers/admin/embeddable_hosts_controller.rb",
+     "line": 259,
+     "title": "`update` and `destroy` raise NoMethodError when the record is not found.",
+     "description": "`EmbeddableHost.where(id: params[:id]).first` returns nil for an unknown id. `save_host(nil)` or `host.destroy` then raises a 500 error instead of a 404 (`find`/`find_by!` would give the 404). `save_host` also calls `params[:embeddable_host][:host]` without checking that `params[:embeddable_host]` exists.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.2833333333333333,
+   "p": 0.3446
+  },
+  {
+   "file": "app/assets/javascripts/discourse/models/store.js.es6",
+   "line": 197,
+   "title": "The new plural `_ids` hydration crashes on null and replaces unresolved id arrays with arrays of `undefined`.",
+   "description": "Every key ending in `_ids` in a rest-serialized payload is now treated as an association. A null value throws at `obj[k].map`. When the sub-type isn't side-loaded in the root, the original ids are deleted and replaced with an array of `undefined`, unlike the singular branch, which keeps the raw value when lookup fails. `hydrated || []` never helps because `map` always returns an array.",
+   "severity": "low",
+   "confidence": 0.4,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "title": "The new plural `_ids` hydration crashes on null and replaces unresolved id arrays with arrays of `undefined`.",
+     "description": "Every key ending in `_ids` in a rest-serialized payload is now treated as an association. A null value throws at `obj[k].map`. When the sub-type isn't side-loaded in the root, the original ids are deleted and replaced with an array of `undefined`, unlike the singular branch, which keeps the raw value when lookup fails. `hydrated || []` never helps because `map` always returns an array.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "title": "Store hydration now rewrites every `*_ids` key, even when no sideloaded collection exists.",
+     "description": "Any REST-serialized key ending in `_ids` (for example `group_ids` or `allowed_user_ids`) is replaced by `obj[plural]`, an array of `undefined` whenever the referenced collection isn't sideloaded. The original ids are always deleted, and any existing property with the plural name is overwritten. It also throws if the value is null. Unlike the singular branch, this path doesn't check whether hydration succeeded.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "title": "`_ids` hydration crashes on non-array values and destroys the original key even when nothing was resolved",
+     "description": "Any key ending in `_ids` in a rest-serialized payload is now passed to `obj[k].map`, which throws if the value is null or not an array. Unlike the singular branch, the original `*_ids` key is always deleted and replaced with an array that contains `undefined` for every id that could not be found in the root payload (the `hydrated || []` guard is dead since `map` always returns an array), so existing models carrying plain id lists lose their data.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "title": "The new `_ids` hydration throws on null and turns unresolvable ids into undefined entries.",
+     "description": "Every rest-serialized key ending in `_ids` is now mapped and its original key deleted unconditionally. A null value makes `obj[k].map` throw. If the side-loaded collection is missing, the ids are replaced with an array of `undefined` and the original ids are lost. The `hydrated || []` fallback does nothing because `map` always returns an array.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "severity": "low",
+     "title": "Plural `_ids` hydration crashes on null and always drops the original key, unlike the singular branch.",
+     "description": "The singular branch only replaces and deletes the key when the lookup succeeds. The new plural branch calls `obj[k].map` unconditionally, which throws if the value is null. It also always deletes `obj[k]`, replacing it with an array of `undefined` when the referenced collection isn't sideloaded, which drops data for any REST-serialized attribute ending in `_ids`.",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 197,
+     "title": "Hydration of `_ids` keys crashes on null values",
+     "description": "Any payload key ending in `_ids` is now assumed to be an array. If the value is null or not an array, `obj[k].map` throws and the whole record fails to load. The `|| []` fallback never applies because `map` always returns an array.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/assets/javascripts/discourse/models/store.js.es6",
+     "line": 200,
+     "title": "The `|| []` fallback for plural ids is dead code, and null id arrays still crash.",
+     "description": "`obj[k].map(...)` always returns an array, so `hydrated || []` never uses the fallback. If the `_ids` value is null, `.map` throws before the fallback is reached. Ids with no matching record also leave `undefined` entries in the array, while the singular branch skips missing records.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.25,
+   "p": 0.3163
+  }
+ ],
+ "stats": {}
+}

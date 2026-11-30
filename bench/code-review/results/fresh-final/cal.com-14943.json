@@ -1,0 +1,218 @@
+{
+ "findings": [
+  {
+   "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+   "line": 38,
+   "title": "The new retryCount delete condition is not limited to SMS reminders, so it can delete reminders of any method.",
+   "description": "The second OR branch matches only on `retryCount > 1` and has no `method: WorkflowMethods.SMS` filter. The SMS cron will therefore delete EMAIL and WHATSAPP WorkflowReminder rows (including scheduled ones that have a referenceId) once anything sets their retryCount. Their crons and cancellation flows then lose track of those rows. The branch should be nested under the SMS method condition.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-contracts",
+   "support": 8,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The new retryCount delete condition is not limited to SMS reminders, so it can delete reminders of any method.",
+     "description": "The second OR branch matches only on `retryCount > 1` and has no `method: WorkflowMethods.SMS` filter. The SMS cron will therefore delete EMAIL and WHATSAPP WorkflowReminder rows (including scheduled ones that have a referenceId) once anything sets their retryCount. Their crons and cancellation flows then lose track of those rows. The branch should be nested under the SMS method condition.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The retry-count branch of the cleanup deleteMany has no SMS method filter, so it deletes workflow reminders of every method.",
+     "description": "The second OR branch matches any WorkflowReminder with retryCount > 1, including EMAIL and WHATSAPP reminders. The SMS cron would then hard-delete reminders owned by other crons as soon as anything else increments retryCount. The SMS branch filters on `method: WorkflowMethods.SMS`, but this branch does not.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "retryCount delete branch is not scoped to SMS reminders (or to unscheduled ones)",
+     "description": "The second OR branch deletes any WorkflowReminder with retryCount > 1 regardless of method, so the SMS cron can delete EMAIL/WHATSAPP reminders (and their Twilio/SendGrid reference IDs) once any other code path starts using retryCount. It also lacks a `scheduled: false` filter, so the delete is broader than the SMS-only cleanup the handler is meant to do.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The new retry-count delete rule is not limited to SMS reminders, so the SMS cron can delete reminders of any method.",
+     "description": "The second `OR` branch of `deleteMany` only checks `retryCount > 1` and has no `method: WorkflowMethods.SMS` filter. Any EMAIL or WHATSAPP workflow reminder whose retryCount goes above 1 (the column now exists on every reminder) would be deleted by the SMS cron, including reminders that are already scheduled and have a referenceId. Today only this file increments the count, so the risk is latent rather than active.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The new retryCount delete condition has no SMS method filter, so the SMS cron can delete reminders of any method.",
+     "description": "The second OR branch matches `retryCount > 1` with no `method: WorkflowMethods.SMS`. The sibling WhatsApp and email crons always limit their deleteMany to their own method. As soon as any EMAIL or WHATSAPP reminder has a retryCount above 1 (from this column being reused, a backfill, or a manual edit), the SMS cron silently deletes it and that reminder is never sent.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The new retry-count delete condition is not limited to SMS reminders, so it can delete any workflow reminder with retryCount > 1.",
+     "description": "The second OR branch of the cleanup `deleteMany` has no `method: WorkflowMethods.SMS` filter. This SMS cron will therefore delete EMAIL and WHATSAPP reminders too, scheduled or not, once their retryCount goes above 1. Today only this handler increments the counter, but the column is shared by every reminder method, so any other job that starts using it will silently lose reminders.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The new retry-count cleanup deletes workflow reminders of every method, not just SMS.",
+     "description": "The second `OR` branch of `deleteMany` filters only on `retryCount > 1` and has no `method: WorkflowMethods.SMS` condition. Any EMAIL or WhatsApp reminder that reaches that count will be deleted by the SMS cron. If it was already scheduled with the provider, its `referenceId` is lost, so it can no longer be cancelled when the booking is cancelled or rescheduled. Today only this handler increments `retryCount`, so for now the impact is limited to SMS reminders.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-security"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 38,
+     "title": "The retry-count delete branch has no `method: SMS` filter, so the SMS cron deletes reminders of every method.",
+     "description": "The second `OR` branch matches any `WorkflowReminder` with `retryCount > 1`, whether it is SMS, EMAIL or WHATSAPP. Today only this SMS handler increments `retryCount`, so nothing else is hit yet. But as soon as any other reminder path uses the shared column, the SMS cron will silently delete those email or WhatsApp reminders.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.85,
+   "p": 0.8984
+  },
+  {
+   "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+   "line": 190,
+   "title": "Unprotected prisma update inside catch can throw and abort the whole cron run",
+   "description": "If the retryCount update in the catch block fails (e.g. the reminder was deleted concurrently by a booking cancellation, or the original error was a DB failure), the exception escapes the for loop, so all remaining reminders are skipped and the handler returns 500; the original error is also never logged because the log comes after the update.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-mythos",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "Unprotected prisma update inside catch can throw and abort the whole cron run",
+     "description": "If the retryCount update in the catch block fails (e.g. the reminder was deleted concurrently by a booking cancellation, or the original error was a DB failure), the exception escapes the for loop, so all remaining reminders are skipped and the handler returns 500; the original error is also never logged because the log comes after the update.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The catch block runs an unguarded prisma update, so if it throws, the rest of the cron run is aborted.",
+     "description": "If the original error came from the database, or the reminder was deleted or cancelled at the same time, the `prisma.workflowReminder.update` inside `catch` throws again. That error escapes the for-loop and the handler, so no other reminders get scheduled in this run and the cron returns a 500. Before this change, the catch block only logged and the loop kept going.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The new database update in the catch block is not guarded, so one failure there aborts the whole cron run.",
+     "description": "Before this change the catch block only logged, so one bad reminder could not stop the loop. Now `prisma.workflowReminder.update` runs inside the catch with no try of its own. If it throws (database error, or the record was deleted by a concurrent run or a booking cancellation, giving P2025), the exception escapes the loop. The remaining reminders are not scheduled and the handler returns an error.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The retryCount update inside the catch block is unguarded, so if it fails the whole cron run aborts.",
+     "description": "Before this change the catch block only logged, so one failing reminder could never stop the loop. Now the catch runs `prisma.workflowReminder.update`. If that update throws (for example the row was deleted by a concurrent booking cancellation, which gives P2025, or the original error was a DB error), the exception leaves the handler. The remaining reminders are not processed and the endpoint returns a 500.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The prisma update inside the catch block is not guarded, so one failure aborts the whole cron loop.",
+     "description": "Before this change the catch block only logged, so a failure on one reminder never stopped the others. Now a second DB call runs inside the catch, and if it throws (for example the record was deleted or cancelled at the same time, or the original error was a DB/connection error) the exception escapes the for loop. The cron then returns a 500 and none of the remaining reminders get scheduled.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The retryCount update inside the catch block is unguarded, so if it throws the whole cron run aborts.",
+     "description": "If the original error came from the database (for example, the `scheduled: true` update failed), or the reminder row no longer exists, the `prisma.workflowReminder.update` in the catch also throws. That error escapes the loop, the remaining reminders are never processed, and the handler returns an error instead of logging and moving on as it did before.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 190,
+     "title": "The `prisma.update` inside the catch block is not guarded, so one failure aborts the whole cron run.",
+     "description": "If this update throws (for example on the same DB error that sent control to the catch, or because the reminder row is gone), the exception leaves the handler. The remaining reminders in the loop are skipped and the cron gets an error response instead of `SMS scheduled`. The log line after it also never runs, so the original error is lost.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.443
+  },
+  {
+   "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+   "line": 184,
+   "title": "Temporary failures such as rate limiting or a locked account now permanently delete legitimate future reminders after two cron runs.",
+   "description": "`scheduleSMS` returns undefined when the user or team is SMS-locked and throws when `checkSMSRateLimit` is exceeded. Each such run increments retryCount, and once it is above 1 the next run deletes the reminder, even if the scheduled date is days away and the limit or lock would clear before then. Before this change these reminders were retried until they were scheduled or their date passed.",
+   "severity": "low",
+   "confidence": 0.3,
+   "source": "fresh-behaviour",
+   "support": 4,
+   "members": [
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 184,
+     "title": "Temporary failures such as rate limiting or a locked account now permanently delete legitimate future reminders after two cron runs.",
+     "description": "`scheduleSMS` returns undefined when the user or team is SMS-locked and throws when `checkSMSRateLimit` is exceeded. Each such run increments retryCount, and once it is above 1 the next run deletes the reminder, even if the scheduled date is days away and the limit or lock would clear before then. Before this change these reminders were retried until they were scheduled or their date passed.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 184,
+     "title": "Temporary failures now permanently delete future reminders after two cron runs.",
+     "description": "A rate-limit error from checkSMSRateLimit, a temporary Twilio error, or a temporarily locked account (scheduleSMS returns undefined) each increments retryCount. Once retryCount passes 1, the next run hard-deletes the reminder, even when it is due days later and could have been scheduled on a later run. Because the cron runs often, a short outage silently drops users' reminders.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 179,
+     "title": "Temporary failures (SMS lock or monthly rate limit) now permanently delete reminders after two cron runs.",
+     "description": "`twilio.scheduleSMS` returns undefined when the user or team is locked for SMS sending, and `checkSMSRateLimit` throws when the monthly limit is hit. Both now increment retryCount, and the reminder is hard-deleted on the next run even if the booking is days away and the limit or lock would clear in time. Before this change the reminder kept being retried until its scheduled date.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/features/ee/workflows/api/scheduleSMSReminders.ts",
+     "line": 178,
+     "title": "Reminders that are only temporarily blocked are now permanently deleted after two runs.",
+     "description": "`scheduleSMS` returns `undefined` when SMS sending is locked, and throws when the monthly rate limit is hit. Both now increment `retryCount`, so after two cron runs the future reminder is deleted for good. Before this change it would have been scheduled once the lock or limit cleared.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.345
+  }
+ ],
+ "stats": {}
+}

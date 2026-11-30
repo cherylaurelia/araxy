@@ -1,0 +1,159 @@
+{
+ "findings": [
+  {
+   "file": "lib/freedom_patches/translate_accelerator.rb",
+   "line": 68,
+   "title": "Fallback locales are only loaded in controller requests, so fallbacks don't work in jobs, mailers, rake tasks or with_locale blocks.",
+   "description": "`translate` lazily loads only `config.locale`; the fallback locales (site default, :en) are loaded only by `ApplicationController#set_locale` through `I18n.fallbacks.ensure_loaded!`. In Sidekiq jobs (`I18n.locale = SiteSetting.default_locale`), `PostAlerter`'s `I18n.with_locale(user.effective_locale)`, and rake tasks, the :en/site-locale translations are never loaded. A key missing from the current locale then returns 'translation missing' instead of falling back. `translate` should call `I18n.fallbacks.ensure_loaded!` (or load every locale in `I18n.fallbacks[config.locale]`).",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "Fallback locales are only loaded in controller requests, so fallbacks don't work in jobs, mailers, rake tasks or with_locale blocks.",
+     "description": "`translate` lazily loads only `config.locale`; the fallback locales (site default, :en) are loaded only by `ApplicationController#set_locale` through `I18n.fallbacks.ensure_loaded!`. In Sidekiq jobs (`I18n.locale = SiteSetting.default_locale`), `PostAlerter`'s `I18n.with_locale(user.effective_locale)`, and rake tasks, the :en/site-locale translations are never loaded. A key missing from the current locale then returns 'translation missing' instead of falling back. `translate` should call `I18n.fallbacks.ensure_loaded!` (or load every locale in `I18n.fallbacks[config.locale]`).",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "`translate` only lazy-loads the current locale, so fallback locales are missing outside the controller and missing-key results get cached.",
+     "description": "`I18n.fallbacks.ensure_loaded!` is only called from `ApplicationController#set_locale`. Sidekiq jobs, `I18n.with_locale(user.effective_locale)` in PostAlerter, and rake tasks only load `config.locale`, so the site-locale and :en fallbacks are not loaded there and lookups return 'translation missing'. That missing result is then stored in the LRU cache and keeps being returned even after the fallback locale is loaded later.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "Fallback locales are only loaded in the controller before_filter, not in translate itself",
+     "description": "`translate` still lazily loads only `config.locale`; the fallback locales (site default, :en) are loaded solely by `ApplicationController#set_locale`. In any non-request path (Sidekiq jobs at app/jobs/base.rb:151, mailers using `I18n.with_locale(user.effective_locale)`, rake tasks, console) the fallback locale files may never be loaded, so a key missing in the current locale yields \"translation missing\" instead of falling back.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "`translate` only loads the current locale, so fallbacks fail silently outside controllers and the 'missing' result gets cached for good.",
+     "description": "Only `ApplicationController#set_locale` calls `I18n.fallbacks.ensure_loaded!`. Jobs (app/jobs/base.rb sets `I18n.locale` directly), mailers, rake tasks and JsLocaleHelper never load the site-default or :en locales. When a key is missing in the current locale there, Fallbacks finds nothing in the unloaded locales and returns 'translation missing'. The accelerator then freezes that into the LRU cache, so it stays wrong even after the fallback locale is loaded later.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "`I18n.translate` loads only the current locale, so fallbacks fail anywhere outside a controller request.",
+     "description": "`I18n.translate` lazy-loads only `config.locale`. The fallback locales (site default and :en) are loaded only by `I18n.fallbacks.ensure_loaded!` in `ApplicationController#set_locale`. In Sidekiq jobs, mailers, rake tasks, specs, or any code that sets `I18n.locale` itself, the Fallbacks backend looks up keys in locales that were never loaded and returns 'translation missing' instead of the fallback text.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "Fallback locales are only loaded in the controller, so jobs, mailers and rake tasks get missing-translation text instead of a fallback.",
+     "description": "`translate` only loads `config.locale`. The fallback locales (the site default and `:en`) are loaded only by `I18n.fallbacks.ensure_loaded!` in `ApplicationController#set_locale`. Code outside a request, such as `Jobs::Base`, `PostAlerter`'s `with_locale` and `PostDestroyer`, runs the fallback chain over locales that were never loaded. Missing keys then come back as 'translation missing' instead of the fallback text. The fix is to load the whole fallback chain inside `translate`, not only in the controller.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 68,
+     "title": "`translate` only lazy-loads the current locale, so the fallback locales are never loaded outside controller requests.",
+     "description": "`translate` loads only `config.locale`. The site default locale and `:en` are loaded only by `I18n.fallbacks.ensure_loaded!` in `ApplicationController#set_locale`. In jobs (`Jobs::Base` sets `I18n.locale` directly), `I18n.with_locale` in PostAlerter, mailers and rake tasks, a missing key cannot fall back to the site locale or English unless that locale happens to be loaded already, and the 'translation missing' result then gets cached.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4666666666666666,
+   "p": 0.7024
+  },
+  {
+   "file": "lib/freedom_patches/translate_accelerator.rb",
+   "line": 72,
+   "title": "The translation LRU cache key leaves out the fallback chain, so translations resolved through a fallback leak between sites and go stale.",
+   "description": "With fallbacks on, the result for a key depends on `SiteSetting.default_locale`, but the cache key is only key + `config.locale` + backend id. On a multisite install, a zh_TW string that falls back to site A's default locale (say fr) gets cached and then served to site B, whose default is de. The same stale value is served after an admin changes default_locale.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-general",
+   "support": 7,
+   "members": [
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The translation LRU cache key leaves out the fallback chain, so translations resolved through a fallback leak between sites and go stale.",
+     "description": "With fallbacks on, the result for a key depends on `SiteSetting.default_locale`, but the cache key is only key + `config.locale` + backend id. On a multisite install, a zh_TW string that falls back to site A's default locale (say fr) gets cached and then served to site B, whose default is de. The same stale value is served after an admin changes default_locale.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "Translation LRU cache key ignores the fallback chain, so stale or wrong fallback results are cached",
+     "description": "The cache key is only key + current locale + backend id, but the result now depends on `SiteSetting.default_locale` (the fallback) and on whether the fallback locales were loaded when the lookup ran. After the site default locale changes, or across multisite sites with different default locales, a fallback string from the wrong language is served from cache; a \"translation missing\" result cached before the fallback locale was loaded also sticks.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The translation cache key ignores the fallback chain, so fallback results are reused across sites and after the default locale changes.",
+     "description": "With fallbacks on, the result of `I18n.t(key)` for a locale now also depends on `SiteSetting.default_locale`, but the LRU key is still only key + locale + backend id. On a multisite install (or after an admin changes default_locale), a key missing in the user's locale gets the value cached from another site's default locale (e.g. German shown to a site whose default is French). Until the process restarts, the wrong value is returned, or the stale one after a settings change.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The LRU cache key ignores the fallback chain, so fallback results go stale and leak between sites.",
+     "description": "The cache key is built only from the key, `config.locale` and the backend's object_id. With fallbacks, the result now also depends on `SiteSetting.default_locale`. On multisite, a string that one site resolved through its default locale is served to other sites with a different default. On a single site, changing default_locale keeps returning the old cached fallback text until the process restarts.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The translation cache key leaves out the site default locale, which now decides what a fallback returns.",
+     "description": "Since this change, `translate_no_cache` can return text from `SiteSetting.default_locale` when the user's locale is missing a key. The LRU cache key is still only `key + locale + backend.object_id`. On a multisite install, a user on site B can get site A's default-language fallback text for the same user locale. On a single site, the old fallback language keeps being served after an admin changes the default locale, because nothing clears the cache.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The translation LRU cache key ignores the fallback chain, so results go stale and missing-translation results get cached.",
+     "description": "With fallbacks, the result of a lookup now depends on `SiteSetting.default_locale` and on which fallback locales are loaded, but the cache key is only key+locale+backend. If an admin changes the default locale, users keep getting the old fallback text. Also, a 'translation missing' string produced before a fallback locale was loaded stays cached even after that locale loads.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "lib/freedom_patches/translate_accelerator.rb",
+     "line": 72,
+     "title": "The translation cache key ignores the fallback chain, so fallback results go stale or leak between sites.",
+     "description": "The cache key is only key + locale + backend id. The fallback result now also depends on `SiteSetting.default_locale`, which can change at runtime and differs between sites in a multisite setup. A translation resolved through one site's default locale is cached and then returned for another site, or after the default locale changes.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.2333333333333333,
+   "p": 0.3937
+  }
+ ],
+ "stats": {}
+}

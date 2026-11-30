@@ -1,0 +1,82 @@
+{
+ "findings": [
+  {
+   "file": "pkg/api/webassets/webassets.go",
+   "line": 49,
+   "title": "The cache is not checked again after the write lock is taken, so every waiting caller reloads the manifest.",
+   "description": "When the cache is empty (cold start or after a failed load), concurrent requests all miss the read-locked check and queue on the write lock. Each one then re-opens and re-parses assets-manifest.json (or, if a CDN is set, re-fetches it over HTTP) one after another while blocking all other callers, even though the first caller already filled the cache. Each later reload can also replace a good cached value with nil if its own read fails. Checking `entryPointAssetsCache != nil` again (when not in dev mode) right after `Lock()` would fix this.",
+   "severity": "low",
+   "confidence": 0.55,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "The cache is not checked again after the write lock is taken, so every waiting caller reloads the manifest.",
+     "description": "When the cache is empty (cold start or after a failed load), concurrent requests all miss the read-locked check and queue on the write lock. Each one then re-opens and re-parses assets-manifest.json (or, if a CDN is set, re-fetches it over HTTP) one after another while blocking all other callers, even though the first caller already filled the cache. Each later reload can also replace a good cached value with nil if its own read fails. Checking `entryPointAssetsCache != nil` again (when not in dev mode) right after `Lock()` would fix this.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "The cache is not checked again after the write lock is taken, so goroutines waiting on a cold cache each reload the manifest.",
+     "description": "When several requests miss the cache at the same time (for example at startup, or after a failed load left the cache nil), each one waits for the write lock. When a goroutine gets the lock it does not re-check `entryPointAssetsCache`, so it reads and parses assets-manifest.json again (or fetches it again from the CDN once that path is enabled). The requests are processed one after another, so the lock does not stop the duplicate work it was meant to prevent. Re-checking `entryPointAssetsCache != nil && cfg.Env != setting.Dev` after `Lock()` would fix it.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 48,
+     "title": "Cache is not re-checked after acquiring the write lock, so concurrent cold-cache callers each reload the manifest serially",
+     "description": "After the RLock check misses, every waiting goroutine takes the exclusive lock in turn and re-reads and re-parses assets-manifest.json (and overwrites the cache) because there is no second `entryPointAssetsCache != nil` check under the write lock. On a cold start under load, or whenever the load keeps failing and the cache stays nil, all requests queue behind the mutex and repeat the file I/O instead of reusing the result the first holder just populated.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "After taking the write lock, the code never checks the cache again, so concurrent callers reload the manifest one after another and can overwrite a good cache entry.",
+     "description": "Several requests can arrive while the cache is still nil, for example at startup. Each sees nil under the read lock, then waits for the write lock and reads and parses assets-manifest.json again, even after an earlier caller has filled the cache. If one of these repeat loads fails, `entryPointAssetsCache = result` replaces the good value with nil and that request gets an error. Re-check `entryPointAssetsCache` after `Lock()` (when not in Dev mode) and return it if it is set.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "The cache is not checked again after the write lock is taken, so goroutines queued behind the first one each reload the manifest.",
+     "description": "Concurrent first requests (e.g. at startup or right after a failed load) all see a nil cache under the RLock, then queue for the write lock. Each one re-reads and re-parses assets-manifest.json and overwrites the cache in turn, when it should return the value the first goroutine stored. The standard double-checked pattern (re-test `cfg.Env != setting.Dev && entryPointAssetsCache != nil` after `Lock()`) is missing.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "The cache is not checked again after taking the write lock, so every goroutine that missed the cache reloads the manifest one after another.",
+     "description": "Concurrent requests that see a nil cache during the RLock phase all queue on Lock(). Each one then reads and parses assets-manifest.json again in turn, even after the first has filled the cache, which works against the optimization. A later reload that fails, for example a transient file error, also overwrites a good cached result with nil and returns an error. The fix is to re-check `entryPointAssetsCache != nil` (outside Dev) after acquiring the write lock and return it.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "pkg/api/webassets/webassets.go",
+     "line": 49,
+     "title": "The cache is not checked again after taking the write lock, so goroutines waiting on the lock reload the manifest one after another.",
+     "description": "When several requests miss the cache at the same moment, each one passes the RLock check and then waits on Lock(). Each then rereads assets-manifest.json (or fetches from the CDN while holding the exclusive lock) instead of using the value the first goroutine just stored. The fix is to check `entryPointAssetsCache != nil` again (when not in Dev) after acquiring the write lock.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.69,
+   "p": 0.8308
+  }
+ ],
+ "stats": {}
+}

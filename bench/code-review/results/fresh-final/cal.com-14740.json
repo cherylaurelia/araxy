@@ -1,0 +1,390 @@
+{
+ "findings": [
+  {
+   "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+   "line": 71,
+   "title": "The team admin/owner check uses `&&`, so team admins who are not owners get FORBIDDEN.",
+   "description": "`isTeamAdmin` already returns true for both ADMIN and OWNER roles, and `isTeamOwner` returns true only for OWNER. Joining them with `&&` means the check passes only for owners. A team ADMIN who is neither the organizer nor an attendee gets FORBIDDEN, even though the variable name and intent include admins; this should be `||`, or just `isTeamAdmin`.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 71,
+     "title": "The team admin/owner check uses `&&`, so team admins who are not owners get FORBIDDEN.",
+     "description": "`isTeamAdmin` already returns true for both ADMIN and OWNER roles, and `isTeamOwner` returns true only for OWNER. Joining them with `&&` means the check passes only for owners. A team ADMIN who is neither the organizer nor an attendee gets FORBIDDEN, even though the variable name and intent include admins; this should be `||`, or just `isTeamAdmin`.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 71,
+     "title": "Team admin/owner check uses && so team admins are denied.",
+     "description": "`isTeamAdmin` already returns true for both ADMIN and OWNER roles, so requiring `isTeamAdmin && isTeamOwner` means only owners pass. A team ADMIN who is not the organizer or an attendee gets FORBIDDEN. This should be `||`, or just `isTeamAdmin`.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 47,
+     "title": "Team admin/owner permission check uses && instead of ||",
+     "description": "isTeamAdminOrOwner requires both isTeamAdmin and isTeamOwner to be true, so a team admin who is not an owner (and is not the organizer or an attendee) gets FORBIDDEN when adding guests to a team booking. The check should be an OR.",
+     "severity": "high",
+     "confidence": 0.9,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 47,
+     "title": "The team admin/owner check uses && instead of ||, so team admins are refused.",
+     "description": "`isTeamAdmin` already returns true for ADMIN or OWNER, and `isTeamOwner` only for OWNER, so joining them with && means only owners pass. A team ADMIN who is neither the organizer nor an attendee gets FORBIDDEN, even though the variable name `isTeamAdminOrOwner` says admins should be allowed.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 71,
+     "title": "The team admin/owner check uses `&&`, so team admins who are not owners are denied.",
+     "description": "`isTeamAdmin` already matches both the ADMIN and OWNER roles, and `isTeamOwner` matches only OWNER. Joining them with `&&` means a team ADMIN who is not the organizer or an attendee always gets FORBIDDEN. The check should use `||`, or just `isTeamAdmin`.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 472,
+     "title": "The team permission check uses `&&` where it needs `||`, so team admins who are not owners get FORBIDDEN.",
+     "description": "`isTeamAdmin` already returns true for both ADMIN and OWNER members. Combining it with `isTeamOwner` using `&&` means only owners pass. A team ADMIN who is not the organizer or an attendee is rejected when they try to add guests to a team booking.",
+     "severity": "high",
+     "confidence": 0.75,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 47,
+     "title": "The admin/owner permission check uses `&&` instead of `||`, so team admins are refused.",
+     "description": "`isTeamAdmin` already returns true for both ADMIN and OWNER roles. Joining it to `isTeamOwner` with `&&` makes the check pass only for owners, so a team ADMIN who is not the organizer or an attendee gets FORBIDDEN, even though the variable name says admins should be allowed.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.6,
+   "p": 0.7825
+  },
+  {
+   "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+   "line": 168,
+   "title": "Emails are sent using the raw `guests` input instead of the filtered `uniqueGuests` list.",
+   "description": "`sendAddGuestsEmails` sends the full 'event scheduled' email to any attendee whose address is in `newGuests`. If the input contains an address that was already an attendee (which the handler filtered out and did not add again), that existing attendee gets a fresh booking-confirmation email instead of the 'guests added' notice.",
+   "severity": "medium",
+   "confidence": 0.75,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Emails are sent using the raw `guests` input instead of the filtered `uniqueGuests` list.",
+     "description": "`sendAddGuestsEmails` sends the full 'event scheduled' email to any attendee whose address is in `newGuests`. If the input contains an address that was already an attendee (which the handler filtered out and did not add again), that existing attendee gets a fresh booking-confirmation email instead of the 'guests added' notice.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Emails are sent using the raw `guests` list instead of the filtered `uniqueGuests`.",
+     "description": "`sendAddGuestsEmails(evt, guests)` treats every submitted email as a new guest. If a submitted email belongs to an existing attendee, that person gets a fresh 'scheduled' email instead of the 'guests added' update.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Emails are sent using the raw guests list instead of the filtered uniqueGuests",
+     "description": "sendAddGuestsEmails receives `guests`, not `uniqueGuests`, so any existing attendee whose email was included in the request is treated as a new guest and gets a fresh 'scheduled' email instead of the 'guests added' notification.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 592,
+     "title": "`sendAddGuestsEmails` receives the raw `guests` list instead of the filtered `uniqueGuests`.",
+     "description": "If the request includes someone who was already an attendee, the server filters them out but still passes their email in `newGuests`. That existing attendee is then sent a fresh booking-confirmation email (AttendeeScheduledEmail) instead of the 'guests added' notification.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Emails are sent using the raw `guests` input instead of the filtered `uniqueGuests` list.",
+     "description": "`sendAddGuestsEmails(evt, guests)` decides who counts as a new guest from the unfiltered input. If a user re-enters an email that is already an attendee alongside a real new guest, that existing attendee gets a fresh 'scheduled' confirmation instead of the 'guests added' notice. It should pass `uniqueGuests`.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 592,
+     "title": "The email step receives the raw `guests` input instead of the filtered `uniqueGuests` list.",
+     "description": "`sendAddGuestsEmails(evt, guests)` treats every email in the request as new. If the request includes someone who was already an attendee, they get a fresh 'scheduled' confirmation instead of the 'guests added' notice.",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Emails are sent using the raw `guests` input instead of the filtered `uniqueGuests` list.",
+     "description": "If the input includes an email that was already an attendee, `sendAddGuestsEmails` treats that person as new and sends them a full 'scheduled' confirmation instead of the guests-added notice. `uniqueGuests` should be passed instead.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5166666666666667,
+   "p": 0.6181
+  },
+  {
+   "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+   "line": 501,
+   "title": "The guest email blacklist can be bypassed by changing the letter case of an email.",
+   "description": "The entries in BLACKLISTED_GUEST_EMAILS are lowercased, but the guest emails from the request are compared without lowercasing them. Submitting `Blocked@Example.com` therefore gets past the blacklist, and that address is added as an attendee and sent booking emails. The check against existing attendees (line 500) is case-sensitive in the same way, so an existing attendee can be added again under a different case.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-security",
+   "support": 8,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 501,
+     "title": "The guest email blacklist can be bypassed by changing the letter case of an email.",
+     "description": "The entries in BLACKLISTED_GUEST_EMAILS are lowercased, but the guest emails from the request are compared without lowercasing them. Submitting `Blocked@Example.com` therefore gets past the blacklist, and that address is added as an attendee and sent booking emails. The check against existing attendees (line 500) is case-sensitive in the same way, so an existing attendee can be added again under a different case.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-security"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 77,
+     "title": "Blacklist check is case-sensitive, so blocked emails get through with different casing.",
+     "description": "The blacklist entries are lowercased but the guest email is not, so `Blocked@Example.com` passes `includes` and is added as an attendee and emailed. The attendee de-dup comparison is also case-sensitive. That differs from handleNewBooking, which compares lowercased base emails.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 77,
+     "title": "Blacklist and duplicate-attendee checks are case-sensitive",
+     "description": "The blacklisted emails are lowercased but the guest email is compared without lowercasing, so a blacklisted address submitted with any uppercase letter bypasses the blacklist. The existing-attendee comparison is also case-sensitive, so the same address in a different case is added as a duplicate attendee.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 77,
+     "title": "The blacklist and existing-attendee checks are case-sensitive.",
+     "description": "Blacklisted emails are lowercased but each guest is compared as typed, so `Bad@Example.com` gets past a blacklist entry for `bad@example.com`. In the same way, an existing attendee entered with different capitalisation is not seen as a duplicate and is inserted a second time.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 501,
+     "title": "The blacklist and existing-attendee checks are case-sensitive, so mixed-case emails get past them.",
+     "description": "`BLACKLISTED_GUEST_EMAILS` entries are lowercased, but the guest email is not, so `Blocked@Example.com` is not filtered and is added to the booking. The existing-attendee comparison is also exact-case, so an existing attendee can be added again by changing the case of their email.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 501,
+     "title": "The blacklist check compares lowercased blacklist entries against guest emails whose case was never changed, so mixed-case emails get past it.",
+     "description": "`blacklistedGuestEmails` is lowercased, but `guest` is compared as typed. Entering `Blocked@Example.com` gets past `BLACKLISTED_GUEST_EMAILS` and is saved as an attendee. The duplicate-attendee check on the line above is also case-sensitive, so a different-case copy of an existing attendee is added again.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 501,
+     "title": "The blacklist check is case-sensitive on the guest side, so mixed-case blacklisted emails get through.",
+     "description": "The `BLACKLISTED_GUEST_EMAILS` entries are lowercased, but each `guest` is compared as typed. An address like `Blocked@Example.com` is not filtered and gets added. Comparing against existing attendees is also case-sensitive, so a differently-cased copy of an existing attendee is added as a duplicate.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 77,
+     "title": "The blacklist and existing-attendee checks are case-sensitive.",
+     "description": "The blacklist entries are lowercased but `guest` is not, so `Blocked@Example.com` gets past `BLACKLISTED_GUEST_EMAILS`. In the same way, an existing attendee entered with different casing is added a second time.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.43333333333333335,
+   "p": 0.528
+  },
+  {
+   "file": "packages/trpc/server/routers/viewer/bookings/addGuests.schema.ts",
+   "line": 5,
+   "title": "The server schema never checks that guest emails are unique, so repeated emails in one request create duplicate attendee rows.",
+   "description": "Only the client-side zod schema checks uniqueness. The server's `uniqueGuests` filter removes existing attendees but not repeats inside the `guests` array itself. A direct API call with the same email twice inserts two attendee records, which also shows up twice in calendar invites and emails.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 6,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.schema.ts",
+     "line": 5,
+     "title": "The server schema never checks that guest emails are unique, so repeated emails in one request create duplicate attendee rows.",
+     "description": "Only the client-side zod schema checks uniqueness. The server's `uniqueGuests` filter removes existing attendees but not repeats inside the `guests` array itself. A direct API call with the same email twice inserts two attendee records, which also shows up twice in calendar invites and emails.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 74,
+     "title": "The server never checks that submitted guest emails are unique, so duplicate attendees can be created.",
+     "description": "Only the client checks uniqueness; the server schema accepts any array. Only emails matching existing attendees are filtered, so a direct API call with `[a@x.com, a@x.com]` creates two identical attendee rows and sends duplicate emails.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.schema.ts",
+     "line": 5,
+     "title": "The server schema does not require unique guests, so duplicate attendee rows can be created.",
+     "description": "Only the client dialog checks that emails are unique. A direct API call with `guests: [\"a@x.com\",\"a@x.com\"]` passes the server filter (which only compares against existing attendees) and `createMany` inserts the same attendee twice, so duplicate calendar invitees and duplicate emails follow.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 168,
+     "title": "Duplicate emails in a single request are inserted as duplicate attendees.",
+     "description": "The server schema `guests: z.array(z.string().email())` does not require uniqueness; only the client dialog checks for that. `uniqueGuests` only removes emails that are already attendees, so an API call with the same new email twice runs `createMany` with two identical attendee rows, and that guest also gets two emails.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.schema.ts",
+     "line": 609,
+     "title": "The server never removes duplicate emails from the request, so one guest can be added several times.",
+     "description": "Only the client-side zod schema checks that emails are unique. The server schema and handler filter against existing attendees but not against each other. A request like `guests: [\"a@x.com\",\"a@x.com\"]` creates two attendee rows and sends that person duplicate emails.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.schema.ts",
+     "line": 5,
+     "title": "The server never removes duplicates from the guest list, so one request can create the same attendee twice.",
+     "description": "Only the client dialog checks that emails are unique. The server filter only compares guests against existing attendees, so a direct API call with `[a@x.com, a@x.com]` creates two attendee rows for the same email through `createMany`.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3833333333333333,
+   "p": 0.4262
+  },
+  {
+   "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+   "line": 582,
+   "title": "The calendar event is updated with the caller's credentials instead of the organizer's.",
+   "description": "`EventManager` is built from `ctx.user` and that user's credentials. When an attendee or team admin (not the organizer) adds guests, the update to the organizer's calendar event uses credentials that don't own it. The update then fails or does nothing, so the new guests never reach the external calendar invite. The booking already loads `booking.user.credentials`, but they are not used.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 582,
+     "title": "The calendar event is updated with the caller's credentials instead of the organizer's.",
+     "description": "`EventManager` is built from `ctx.user` and that user's credentials. When an attendee or team admin (not the organizer) adds guests, the update to the organizer's calendar event uses credentials that don't own it. The update then fails or does nothing, so the new guests never reach the external calendar invite. The booking already loads `booking.user.credentials`, but they are not used.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 158,
+     "title": "The calendar update uses the caller's credentials instead of the booking organizer's.",
+     "description": "Attendees and team admins/owners may call this endpoint, but EventManager is built from `ctx.user` and its credentials. When a non-organizer adds guests, the organizer's calendar event (tied by reference credentialId) can't be updated, so the update fails or silently skips while the DB already has the new attendees. The organizer's credentials (booking.user) should be used.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 158,
+     "title": "Calendar update uses the caller's credentials rather than the organizer's",
+     "description": "EventManager is built from ctx.user and that user's credentials, but the handler allows attendees and team admins to call it. When the caller is not the organizer, the calendar event references belong to the organizer's credentials, so the update is skipped or fails. Because the attendees are already written to the DB and the call is not wrapped in try/catch, a failure here returns an error to the client and sends no emails even though the guests were added.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 158,
+     "title": "The calendar update uses the caller's credentials instead of the booking organizer's.",
+     "description": "Attendees and team admins/owners are allowed to add guests, but the EventManager is built from `ctx.user`'s credentials. In that case `updateCalendarAttendees` tries to update the organizer's calendar event references with credentials that don't own them, so the organizer's calendar event is not updated (or the call fails after the attendees are already saved).",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 582,
+     "title": "Calendar events are updated with the caller's credentials instead of the organizer's.",
+     "description": "The EventManager is built from `ctx.user` and that user's credentials. The handler explicitly lets attendees and team admins/owners call it, and in those cases calendar references without a `credentialId` are matched against the wrong user's credentials. The organizer's calendar event then does not get the new attendees, or another user's calendar of the same type is targeted instead.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 158,
+     "title": "The calendar event is updated with the caller's own credentials and session user, not the booking organizer's.",
+     "description": "This handler also lets attendees and team admins add guests, unlike `editLocation`, which only allows the organizer. Even so, the `EventManager` is built from `ctx.user` and `getUsersCredentials(ctx.user)`. When a non-organizer adds guests, the organizer's calendar credentials are not loaded, so calendar references without a `credentialId` are not updated and the invite never reaches the new guests.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "line": 158,
+     "title": "The calendar update uses the caller's credentials instead of the booking organizer's.",
+     "description": "The handler lets attendees and team admins/owners call it, but `EventManager` is built from `ctx.user` and that user's credentials. When the caller is not the organizer, `updateCalendarAttendees` tries to update the organizer's calendar references with credentials that don't own them, so the calendar event is not updated. `booking.user` (already loaded with its credentials) should be used instead.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3666666666666667,
+   "p": 0.4193
+  }
+ ],
+ "stats": {}
+}

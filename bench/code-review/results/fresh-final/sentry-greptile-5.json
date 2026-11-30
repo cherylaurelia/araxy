@@ -1,0 +1,259 @@
+{
+ "findings": [
+  {
+   "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+   "line": 118,
+   "title": "Error IDs are zipped against nodestore results by position, so errors get the wrong IDs or are dropped",
+   "description": "`nodestore.backend.get_multi` returns a dict that leaves out missing IDs, removes duplicate IDs, and puts uncached results ahead of cached ones (`items.update(cache_items)`). Zipping `error_ids` with `events.values()` therefore pairs IDs with the wrong event data whenever any error is missing, duplicated or only partly cached, and it silently cuts off trailing entries. Each node_id should be looked up with `events.get(node_id)` instead.",
+   "severity": "medium",
+   "confidence": 0.7,
+   "source": "fresh-behaviour",
+   "support": 7,
+   "members": [
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 118,
+     "title": "Error IDs are zipped against nodestore results by position, so errors get the wrong IDs or are dropped",
+     "description": "`nodestore.backend.get_multi` returns a dict that leaves out missing IDs, removes duplicate IDs, and puts uncached results ahead of cached ones (`items.update(cache_items)`). Zipping `error_ids` with `events.values()` therefore pairs IDs with the wrong event data whenever any error is missing, duplicated or only partly cached, and it silently cuts off trailing entries. Each node_id should be looked up with `events.get(node_id)` instead.",
+     "severity": "medium",
+     "confidence": 0.7,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 729,
+     "title": "Error IDs are zipped against nodestore results by position, mismatching IDs and event data",
+     "description": "nodestore.get_multi deduplicates IDs, returns cached items after freshly fetched ones, and may omit missing IDs, so `zip(error_ids, events.values())` does not preserve correspondence. Error titles/messages/timestamps can be attributed to the wrong error ID or shifted when any ID is missing; it should look up `events.get(node_id)` per ID instead.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 118,
+     "title": "Error events are paired with IDs by zipping against nodestore dict values",
+     "description": "`nodestore.backend.get_multi` returns a dict keyed by node ID, and `zip(error_ids, events.values())` assumes it has the same order and length as `error_ids`. If a backend omits missing nodes or returns them in another order, each ErrorEvent gets the wrong `id` and trailing events are dropped; it should look up by node ID.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 729,
+     "title": "fetch_error_details zips error_ids with nodestore get_multi values positionally, mis-associating ids and event data.",
+     "description": "nodestore.get_multi returns a dict that deduplicates ids, omits missing keys, and orders uncached results before cached ones. Pairing `zip(error_ids, events.values())` therefore assigns titles/messages/timestamps to the wrong error id (or drops/shifts entries) whenever an event is missing, duplicated, or partially cached. Map by node_id instead.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 118,
+     "title": "Error IDs are matched to nodestore results by position, but `get_multi` returns a dict whose order does not follow the input list.",
+     "description": "`nodestore.get_multi` removes duplicate IDs, leaves out missing nodes, and returns uncached items first with cached items merged in afterwards (`items.update(cache_items)`). Zipping `error_ids` with `events.values()` can therefore attach one error's title, message and timestamp to a different error ID, or shift every later entry when a node is missing. The code should look up each `node_id` in the returned dict instead.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 118,
+     "title": "Zipping `error_ids` with `get_multi(...).values()` assumes the dict preserves input order and length, which it does not.",
+     "description": "`nodestore.get_multi` removes duplicate ids and returns uncached items first, with cached items appended after. When some errors are cached or `error_ids` has duplicates, `zip(error_ids, events.values())` pairs ids with the wrong event data, or silently drops events. Iterating over `node_ids` and looking each one up in the returned dict would avoid this.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 118,
+     "title": "Zipping error_ids with nodestore get_multi values can pair the wrong event ID with the wrong data.",
+     "description": "`get_multi` removes duplicate IDs and returns a dict built from the uncached items and then updated with the cached ones, so its ordering does not follow `error_ids`. Missing nodes are also dropped. `zip(error_ids, events.values())` can therefore give an ErrorEvent the wrong `id`, or drop and shift entries. Look up each node by ID instead (e.g. `events.get(node_id)`).",
+     "severity": "medium",
+     "confidence": 0.65,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.5166666666666667,
+   "p": 0.7355
+  },
+  {
+   "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+   "line": 115,
+   "title": "Error timestamps are in seconds but replay events are compared in milliseconds, so errors are never placed in time order.",
+   "description": "`fetch_error_details` stores the nodestore event `timestamp`, which is float seconds. `gen_request_data` compares it with the rrweb event `timestamp`, which is epoch milliseconds. Because every error timestamp (~1.7e9) is smaller than every event timestamp (~1.7e12), all errors come out before the first breadcrumb, which breaks the promised chronological interleaving. The printed error times also use a different unit from the breadcrumb times.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 115,
+     "title": "Error timestamps are in seconds but replay events are compared in milliseconds, so errors are never placed in time order.",
+     "description": "`fetch_error_details` stores the nodestore event `timestamp`, which is float seconds. `gen_request_data` compares it with the rrweb event `timestamp`, which is epoch milliseconds. Because every error timestamp (~1.7e9) is smaller than every event timestamp (~1.7e12), all errors come out before the first breadcrumb, which breaks the promised chronological interleaving. The printed error times also use a different unit from the breadcrumb times.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 764,
+     "title": "Error timestamps (seconds) compared with rrweb event timestamps (milliseconds), breaking chronological interleaving",
+     "description": "Recording segment events carry top-level `timestamp` in milliseconds while nodestore error `timestamp` is in seconds, so `error.timestamp < event.timestamp` is effectively always true. All errors are emitted before the first breadcrumb regardless of when they occurred; the unit test only passes because it uses second-scale fake breadcrumb timestamps.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 153,
+     "title": "Error timestamps (seconds) are merged against replay event timestamps (milliseconds)",
+     "description": "Nodestore event `timestamp` is epoch seconds, while rrweb segment event timestamps are epoch milliseconds. For real replays every error compares as earlier than every breadcrumb, so all errors are emitted at the start of the log instead of interleaved chronologically; the unit test hides this by using seconds for both.",
+     "severity": "medium",
+     "confidence": 0.3,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 155,
+     "title": "Error timestamps in seconds are compared with replay event timestamps in milliseconds",
+     "description": "Top-level rrweb/replay event timestamps are epoch milliseconds, but error `timestamp` values from nodestore are epoch seconds. So `error['timestamp'] < event.get('timestamp')` is always true, and every error is emitted before the first breadcrumb instead of in time order. The tests only pass because they use seconds for both values.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 766,
+     "title": "Error timestamps (seconds) are compared against replay event timestamps (milliseconds), so errors are mis-ordered in the log.",
+     "description": "ErrorEvent.timestamp comes from the nodestore event `timestamp`, a float in seconds. The replay recording events' top-level `timestamp` is most likely in epoch milliseconds (rrweb). Under that assumption, `error_timestamp < event['timestamp']` is always true, so every error is emitted before the first breadcrumb instead of chronologically interleaved. The tests use seconds for both, so they hide this.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 764,
+     "title": "Error timestamps in seconds are compared with replay event timestamps in milliseconds, so the error messages end up in the wrong place in the log.",
+     "description": "Nodestore event `timestamp` values are epoch seconds. The top-level `timestamp` on an rrweb/replay event is in milliseconds; only the breadcrumb payload timestamp is in seconds. `error.timestamp < event.timestamp` is therefore almost always true, and every error is printed before the first breadcrumb instead of in time order.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 155,
+     "title": "Error timestamps in seconds are compared with rrweb event timestamps in milliseconds.",
+     "description": "`ErrorEvent.timestamp` comes from the nodestore event `timestamp`, which is in seconds. The top-level `timestamp` of recording events is in epoch milliseconds. Because of this, `error_ts < event_ts` is always true and every error is printed before the first breadcrumb instead of in time order. The new tests hide this because they use second-based timestamps for the segment events.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.4666666666666666,
+   "p": 0.5826
+  },
+  {
+   "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+   "line": 67,
+   "title": "HIDDEN_ATTRIBUTES are only filtered out when there is a search query.",
+   "description": "When `searchQuery` is empty, the memo returns `sorted` early, so `is_segment`, `project_id` and `received` still show in the default view. They are hidden only after the user types a search. The hidden-attribute filter should run before the early return.",
+   "severity": "medium",
+   "confidence": 0.8,
+   "source": "fresh-details",
+   "support": 5,
+   "members": [
+    {
+     "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+     "line": 67,
+     "title": "HIDDEN_ATTRIBUTES are only filtered out when there is a search query.",
+     "description": "When `searchQuery` is empty, the memo returns `sorted` early, so `is_segment`, `project_id` and `received` still show in the default view. They are hidden only after the user types a search. The hidden-attribute filter should run before the early return.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-details"
+    },
+    {
+     "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+     "line": 61,
+     "title": "HIDDEN_ATTRIBUTES are only filtered when a search query is present",
+     "description": "The memo returns the full `sorted` list early when `searchQuery` is empty, and the `HIDDEN_ATTRIBUTES` exclusion only applies in the search branch. In the default (no search) view, `is_segment`, `project_id` and `received` are still displayed.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-general"
+    },
+    {
+     "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+     "line": 61,
+     "title": "HIDDEN_ATTRIBUTES are only filtered out when a search query is present",
+     "description": "The early return `if (!searchQuery.trim()) return sorted;` runs before the new HIDDEN_ATTRIBUTES filter. In the default view with no search text, `is_segment`, `project_id` and `received` are still shown; they only disappear once the user types a search.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+     "line": 61,
+     "title": "Hidden attributes are only filtered out while a search query is active",
+     "description": "The `HIDDEN_ATTRIBUTES` check sits inside the search filter, after the early `return sorted` for an empty query. With no search text, `is_segment`, `project_id` and `received` are still shown; they only disappear once the user types something.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "static/app/views/performance/newTraceDetails/traceDrawer/details/span/eapSections/attributes.tsx",
+     "line": 61,
+     "title": "HIDDEN_ATTRIBUTES are only filtered when a search query is present.",
+     "description": "The early `if (!searchQuery.trim()) return sorted;` returns before the HIDDEN_ATTRIBUTES filter runs. In the default view with no search, `is_segment`, `project_id` and `received` are still shown; they are hidden only while the user types a search.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    }
+   ],
+   "importance": 0.35000000000000003,
+   "p": 0.4045
+  },
+  {
+   "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+   "line": 711,
+   "title": "Full error list is injected into every paginated page of segments",
+   "description": "`analyze_recording_segments` is the per-page `on_results` callback, and it receives the complete `error_events` list each time. Errors before the page's first event are yielded at the start and the remainder appended at the end, so every page sent to Seer repeats all replay errors, regardless of which segments are on that page.",
+   "severity": "medium",
+   "confidence": 0.5,
+   "source": "fresh-general",
+   "support": 3,
+   "members": [
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 711,
+     "title": "Full error list is injected into every paginated page of segments",
+     "description": "`analyze_recording_segments` is the per-page `on_results` callback, and it receives the complete `error_events` list each time. Errors before the page's first event are yielded at the start and the remainder appended at the end, so every page sent to Seer repeats all replay errors, regardless of which segments are on that page.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 100,
+     "title": "Every page of segments gets the full error list again",
+     "description": "`error_events` is fetched once and bound into `on_results` for the paginated segment results. Any errors left over after a page's segments are flushed at the end of each page, so when a replay spans several pages the same errors are sent to Seer repeatedly or attached to the wrong page.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "src/sentry/replays/endpoints/project_replay_summarize_breadcrumbs.py",
+     "line": 100,
+     "title": "Every paginated page gets the full list of replay errors, so errors are repeated and placed wrongly on multi-page requests.",
+     "description": "`analyze_recording_segments` is called for each page of segments with the same full `error_events` list. Each page's Seer request therefore includes every error of the replay, even errors outside that page's time window, and they are duplicated across pages.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.3333333333333333,
+   "p": 0.3337
+  }
+ ],
+ "stats": {}
+}

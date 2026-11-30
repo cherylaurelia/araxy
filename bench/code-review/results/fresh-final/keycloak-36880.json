@@ -1,0 +1,286 @@
+{
+ "findings": [
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+   "line": 373,
+   "title": "In V2, `canView()` ignores a MANAGE permission on all clients, so admins who can manage every client fail realm-wide view checks.",
+   "description": "`canManage()` accepts `hasPermission(MANAGE)`, but `canView()` only checks `hasPermission(VIEW)`. The sibling methods (`ClientPermissions.canView()`, `canView(ClientScopeModel)` here, and `UserPermissionsV2.canView`) all treat MANAGE as implying VIEW. As a result, an admin granted only all-clients MANAGE passes `requireManage()` (for example, creating initial access tokens) but gets a Forbidden response from `requireView()` and `requireList()` on endpoints such as `ClientInitialAccessResource.list` and `RealmAdminResource`. `ClientsResource.getClients` also falls back to unpaginated, per-client filtering for them.",
+   "severity": "medium",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 6,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 373,
+     "title": "In V2, `canView()` ignores a MANAGE permission on all clients, so admins who can manage every client fail realm-wide view checks.",
+     "description": "`canManage()` accepts `hasPermission(MANAGE)`, but `canView()` only checks `hasPermission(VIEW)`. The sibling methods (`ClientPermissions.canView()`, `canView(ClientScopeModel)` here, and `UserPermissionsV2.canView`) all treat MANAGE as implying VIEW. As a result, an admin granted only all-clients MANAGE passes `requireManage()` (for example, creating initial access tokens) but gets a Forbidden response from `requireView()` and `requireList()` on endpoints such as `ClientInitialAccessResource.list` and `RealmAdminResource`. `ClientsResource.getClients` also falls back to unpaginated, per-client filtering for them.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 86,
+     "title": "A V2 all-clients MANAGE permission does not make the global `canView()` true.",
+     "description": "`canView()` checks only the VIEW scope. An admin with an all-clients MANAGE permission therefore has `canManage()` true but `canView()`/`canViewClientScopes()` false. As a result, `requireView()` endpoints (client initial access, client-session stats), `requireViewClientScopes` (RealmAdminResource) and granting the view-clients role fail for them. `canView(ClientScopeModel)` does treat MANAGE as implying view.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 87,
+     "title": "V2 canView() ignores the all-clients MANAGE permission, unlike the base class and canView(ClientScopeModel)",
+     "description": "The base canView() treats manage as implying view, but the V2 override only checks the view roles and the VIEW scope. An admin granted MANAGE on all clients can create and delete clients and client scopes, yet requireView(), requireViewClientScopes() and requireListClientScopes() (e.g. GET client-scopes, client initial access listing) return 403.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 87,
+     "title": "`canView()` ignores an all-clients MANAGE permission, so manage does not imply view.",
+     "description": "`canView()` only checks the VIEW scope on the all-clients resource. An admin granted only MANAGE on all clients therefore gets false from `canView()`, `canViewClientScopes()` and `canListClientScopes()`, even though `canManageClientScopes()` returns true. `canView(ClientScopeModel)` does accept MANAGE, and the role-based check also treats manage-clients as implying view, so this is inconsistent.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 86,
+     "title": "An all-clients MANAGE grant does not give global client view or list rights, which is inconsistent with V1 and with canView(ClientScopeModel).",
+     "description": "canView() only checks the all-clients VIEW scope, so an admin with only an all-clients MANAGE permission gets canView()==false. Because of that, canList(), canListClientScopes(), canViewClientScopes() and requireView() all fail for them, even though canManageClientScopes() and canView(ClientScopeModel) return true. For example, such an admin can create client scopes but gets 403 when listing them unless they also have query-clients.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 86,
+     "title": "canView() ignores an all-clients MANAGE permission, while canManage() and canView(ClientScopeModel) honour it.",
+     "description": "An admin granted MANAGE on all clients gets canManage() == true but canView()/canViewClientScopes() == false, so endpoints guarded by requireView()/requireViewClientScopes() return 403 even though the admin can manage clients. canView(ClientScopeModel) checks VIEW || MANAGE, so the two methods disagree.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.31666666666666665,
+   "p": 0.5709
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+   "line": 138,
+   "title": "V2 getClientsWithPermission never returns per-client grants and can return the bogus client id \"Clients\".",
+   "description": "Per-client resources made by AdminPermissionsSchema.getOrCreateResource never get a type, so findByType(server, \"Clients\") only returns the all-clients resource, whose name is the literal \"Clients\". As a result, per-client map-roles, map-roles-composite and map-roles-client-scope grants are ignored. If an all-clients permission grants the scope, the method returns \"Clients\", and AvailableRoleMappingResource then calls realm.getClientById(\"Clients\").getRolesStream(), which throws a NullPointerException.",
+   "severity": "high",
+   "confidence": 0.65,
+   "source": "fresh-intent",
+   "support": 7,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 138,
+     "title": "V2 getClientsWithPermission never returns per-client grants and can return the bogus client id \"Clients\".",
+     "description": "Per-client resources made by AdminPermissionsSchema.getOrCreateResource never get a type, so findByType(server, \"Clients\") only returns the all-clients resource, whose name is the literal \"Clients\". As a result, per-client map-roles, map-roles-composite and map-roles-client-scope grants are ignored. If an all-clients permission grants the scope, the method returns \"Clients\", and AvailableRoleMappingResource then calls realm.getClientById(\"Clients\").getRolesStream(), which throws a NullPointerException.",
+     "severity": "high",
+     "confidence": 0.65,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 138,
+     "title": "`getClientsWithPermission` only finds the \"Clients\" type resource and returns its name as if it were a client id.",
+     "description": "Per-client resources created by `getOrCreateResource` never get a type, so `findByType(server, \"Clients\")` matches only the all-clients resource. Specific client grants are never returned, and the literal \"Clients\" is returned as a client id. The caller then runs `realm.getClientById(\"Clients\").getRolesStream()`, which throws a NullPointerException.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 138,
+     "title": "getClientsWithPermission returns the \"Clients\" type resource name instead of client ids and misses per-client grants",
+     "description": "Per-client resources created by AdminPermissionsSchema.getOrCreateResource never get a type, so findByType(\"Clients\") only matches the all-clients resource, whose name is the literal \"Clients\". Callers such as AvailableRoleMappingResource.getRoleIdsWithPermissions pass each returned value to realm.getClientById(cid).getRolesStream(), which NPEs on \"Clients\", while clients with individual permissions are never returned.",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 140,
+     "title": "`getClientsWithPermission` returns the resource-type name \"Clients\" instead of client IDs.",
+     "description": "Per-client resources created by `getOrCreateResource` never get a type, so `findByType(server, \"Clients\")` only matches the all-clients resource, whose name is \"Clients\". The method therefore never returns individual client IDs. When the all-clients permission grants the scope, it returns {\"Clients\"}, and callers such as `AvailableRoleMappingResource` then call `realm.getClientById(\"Clients\")`, get null and hit a NullPointerException.",
+     "severity": "medium",
+     "confidence": 0.45,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 138,
+     "title": "getClientsWithPermission returns the type name 'Clients' and never any real client IDs.",
+     "description": "Per-client resources created by `getOrCreateResource` have no type set, so `findByType(server, \"Clients\")` only matches the 'Clients' all-resource, and its name ('Clients') is added as if it were a client ID. A caller such as `AvailableRoleMappingResource.getRoleIdsWithPermissions` would then call `realm.getClientById(\"Clients\")`, get null, and throw an NPE, while clients granted individually are never returned.",
+     "severity": "low",
+     "confidence": 0.35,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 424,
+     "title": "`getClientsWithPermission` searches by resource type, but per-client resources never get a type, so it returns only the bogus id \"Clients\".",
+     "description": "`AdminPermissionsSchema.getOrCreateResource` creates per-client resources without calling `setType`; only the all-clients resource from `init()` has type \"Clients\". So `findByType(server, CLIENTS_RESOURCE_TYPE, ...)` never sees per-client permissions. When an all-clients permission is granted, it adds the literal resource name \"Clients\" to the result instead of real client ids.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 138,
+     "title": "getClientsWithPermission returns the type resource name \"Clients\" instead of client ids.",
+     "description": "Per-client resources made by AdminPermissionsSchema.getOrCreateResource never get a type, so findByType(server, \"Clients\") only finds the all-clients resource whose name is \"Clients\". The method therefore returns {\"Clients\"} or an empty set, and callers such as AvailableRoleMappingResource.getRoleIdsWithPermissions then call realm.getClientById(\"Clients\"), get null and throw an NPE.",
+     "severity": "medium",
+     "confidence": 0.6,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.3,
+   "p": 0.4469
+  },
+  {
+   "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+   "line": 310,
+   "title": "getResourceName does not handle the new Clients resource type, so client permission resources get a null display name.",
+   "description": "`PolicyResourceService` uses `getResourceName` to set each resource's display name. For Clients permissions the code falls through to `resource.getDisplayName()`, which is null for per-client resources created by `getOrCreateResource` (their name is the client UUID). The 'Clients' all-resource also never gets an 'All clients' label.",
+   "severity": "low",
+   "confidence": 0.45,
+   "source": "fresh-contracts",
+   "support": 7,
+   "members": [
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 310,
+     "title": "getResourceName does not handle the new Clients resource type, so client permission resources get a null display name.",
+     "description": "`PolicyResourceService` uses `getResourceName` to set each resource's display name. For Clients permissions the code falls through to `resource.getDisplayName()`, which is null for per-client resources created by `getOrCreateResource` (their name is the client UUID). The 'Clients' all-resource also never gets an 'All clients' label.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 310,
+     "title": "`getResourceName` has no branch for the new Clients resource type.",
+     "description": "Clients permissions fall through to `resource.getDisplayName()`, which is null for the per-client resources (named by client UUID) and for the \"Clients\" type resource. Permission representations therefore show null resource names, where Users get a username or \"All users\".",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-general"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 310,
+     "title": "getResourceName does not handle the new Clients resource type",
+     "description": "Only the Users type is resolved to a readable name; for Clients permissions the method falls through to resource.getDisplayName(), which is never set on resources created by getOrCreateResource. The policy resources endpoint therefore returns a null display name for client permissions instead of the clientId or \"All clients\".",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 323,
+     "title": "`getResourceName` has no mapping for the new Clients resource type, so permissions show a raw or null name.",
+     "description": "Only the Users type is translated into a readable name (\"All users\" or the username). Client resources are created with the client UUID as their name and no display name, so `getResourceName` returns `resource.getDisplayName()`, which is null (or a raw UUID) for Clients permissions.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 310,
+     "title": "`getResourceName` has no Clients branch, so client permission resources show a blank or raw display name.",
+     "description": "The new Clients resource type was added to resolution (`resolveClient`) but not to `getResourceName`. Users resolve to \"All users\" or a username; client resources (named by client UUID) and the all-clients resource fall through to `resource.getDisplayName()`. That value is null or uninformative in the permission resources listing from `PolicyResourceService`.",
+     "severity": "low",
+     "confidence": 0.45,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 323,
+     "title": "getResourceName does not handle the new Clients resource type, so client resources have no readable display name.",
+     "description": "getResourceName maps only Users resources to readable names, such as \"All users\" or the username. For Clients permissions it returns resource.getDisplayName(), which is null for resources created by getOrCreateResource. Listing a client permission's resources therefore shows no name for both the all-clients resource and per-client resources.",
+     "severity": "low",
+     "confidence": 0.3,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/AdminPermissionsSchema.java",
+     "line": 324,
+     "title": "getResourceName has no branch for the new Clients resource type.",
+     "description": "For policies of type Clients the method falls back to resource.getDisplayName(). That is null for resources created by getOrCreateResource, so PolicyResourceService shows no display name for client resources or for the all-clients resource. Users get the username or \"All users\".",
+     "severity": "low",
+     "confidence": 0.5,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.2833333333333333,
+   "p": 0.3911
+  },
+  {
+   "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+   "line": 217,
+   "title": "hasPermission(ClientModel, ...) throws a NullPointerException when the 'Clients' resource-type resource does not exist.",
+   "description": "`getResourceTypeResource` returns null in two cases: when the realm has admin permissions disabled while the admin-permissions client still exists, and when the realm was initialised before this change and so has no 'Clients' resource. The null is then passed to `policyStore.findByResource(server, null)`, which calls `resource.getId()` and throws an NPE. Because ClientPermissionsV2 is used for every realm once the V2 feature is on, an admin without manage-clients who calls canManage, canConfigure, canView or canMapRoles on a client gets a 500 error instead of false.",
+   "severity": "high",
+   "confidence": 0.6,
+   "source": "fresh-contracts",
+   "support": 5,
+   "members": [
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 217,
+     "title": "hasPermission(ClientModel, ...) throws a NullPointerException when the 'Clients' resource-type resource does not exist.",
+     "description": "`getResourceTypeResource` returns null in two cases: when the realm has admin permissions disabled while the admin-permissions client still exists, and when the realm was initialised before this change and so has no 'Clients' resource. The null is then passed to `policyStore.findByResource(server, null)`, which calls `resource.getId()` and throws an NPE. Because ClientPermissionsV2 is used for every realm once the V2 feature is on, an admin without manage-clients who calls canManage, canConfigure, canView or canMapRoles on a client gets a 500 error instead of false.",
+     "severity": "high",
+     "confidence": 0.6,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 219,
+     "title": "`hasPermission` throws a NullPointerException when the \"Clients\" resource-type resource is missing.",
+     "description": "`getResourceTypeResource` returns null if the \"Clients\" resource does not exist or if `supportsAuthorizationSchema` is false. That null is passed to `policyStore.findByResource(server, null)`, which dereferences `resource.getId()`. Realms whose admin-permissions client was initialized before this change have no \"Clients\" resource, because `init()` returns early. In those realms, every per-client check for a non-manage-clients admin (`canView(client)`, `canManage(client)`, `canMapRoles`, ...) fails with a 500 instead of returning false.",
+     "severity": "medium",
+     "confidence": 0.5,
+     "source": "fresh-general"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 219,
+     "title": "NullPointerException when the all-clients resource cannot be resolved",
+     "description": "getResourceTypeResource returns null when the realm's admin permissions are switched off while the admin-permissions client still exists; the result is passed straight to policyStore.findByResource, which dereferences resource.getId(). Every per-client check (canManage/canConfigure/canView/canMapRoles) for an admin without the global role then fails with a 500 instead of a deny; hasPermission(String) guards against null but this overload does not.",
+     "severity": "medium",
+     "confidence": 0.35,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 219,
+     "title": "Client permission checks throw a NullPointerException when the \"Clients\" all-resource does not exist.",
+     "description": "When a client has no per-client resource, `getResourceTypeResource` can return null. This happens in any realm whose admin-permissions client was created before this change, because `init` returns early and never adds the \"Clients\" resource. It also happens when the schema is not supported in the current context. The null is then passed to `policyStore.findByResource(server, null)`, which dereferences `resource.getId()`. As a result, every `canManage`/`canConfigure`/`canView`/`canMapRoles(client)` call made by an admin without the manage-clients role fails with a 500 instead of returning false.",
+     "severity": "high",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/services/resources/admin/permissions/ClientPermissionsV2.java",
+     "line": 219,
+     "title": "Realms that already have FGAP v2 enabled lack the new Clients resource and scopes, so client permission checks throw a NullPointerException.",
+     "description": "AdminPermissionsSchema.init returns early when the admin-permissions client already exists, so existing realms never get the new \"Clients\" resource or the new configure, map-roles-client-scope and map-roles-composite scopes. In those realms getResourceTypeResource returns null and policyStore.findByResource(server, null) dereferences it. Every per-client view, manage or configure check for an admin without manage-clients (for example, listing clients) then fails with a 500, and creating Client permissions fails with \"No scopes found\" or \"Scope does not exist\".",
+     "severity": "medium",
+     "confidence": 0.4,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.26666666666666666,
+   "p": 0.3213
+  }
+ ],
+ "stats": {}
+}

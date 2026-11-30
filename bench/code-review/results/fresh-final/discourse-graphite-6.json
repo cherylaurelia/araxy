@@ -1,0 +1,173 @@
+{
+ "findings": [
+  {
+   "file": "app/serializers/user_serializer.rb",
+   "line": 153,
+   "title": "include_website_name has no trailing `?`, so the serializer never calls it and the include condition never applies.",
+   "description": "ActiveModel::Serializer only looks for `include_<attr>?`, as every sibling method in this class does (`include_card_image_badge?`, `include_user_fields?`). Because `include_website_name` lacks the `?`, it is dead code: `website_name` is always serialized, and the intended present-check and any restriction check are never applied.",
+   "severity": "low",
+   "confidence": 0.6,
+   "source": "fresh-siblings",
+   "support": 5,
+   "members": [
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "include_website_name has no trailing `?`, so the serializer never calls it and the include condition never applies.",
+     "description": "ActiveModel::Serializer only looks for `include_<attr>?`, as every sibling method in this class does (`include_card_image_badge?`, `include_user_fields?`). Because `include_website_name` lacks the `?`, it is dead code: `website_name` is always serialized, and the intended present-check and any restriction check are never applied.",
+     "severity": "low",
+     "confidence": 0.6,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "The method `include_website_name` is missing its trailing `?`, so the serializer never calls it.",
+     "description": "ActiveModel::Serializers only looks for `include_<attr>?` methods, so this one does nothing and `website_name` is always included in the output. It is also meant to be called before `website_name` runs, but never is.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-general"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "include_website_name is missing the trailing '?', so ActiveModel::Serializer never calls it and website_name is always included.",
+     "description": "ActiveModel::Serializer only checks conditional-include methods named include_<attr>?. Because this method has no '?', it is dead code and website_name is always serialized, including as null when there is no website. The method's intended condition is never applied.",
+     "severity": "low",
+     "confidence": 0.55,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "`include_website_name` is missing the trailing `?`, so the serializer never calls it and the attribute is never filtered.",
+     "description": "ActiveModel::Serializers only checks `include_<attr>?` methods. Without the `?`, this method is dead code and `website_name` is always serialized, whatever its intended guard says. It should be `include_website_name?` and should also apply the untrusted-field restriction.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "The `include_website_name` method is missing the trailing `?`, so the serializer never calls it.",
+     "description": "ActiveModel::Serializers only looks for `include_<attr>?` methods (every other filter in this file, like `include_email?`, has the `?`). As written the method is dead code and `website_name` is always included, even when the website is blank.",
+     "severity": "low",
+     "confidence": 0.85,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.7666666666666666,
+   "p": 0.8477
+  },
+  {
+   "file": "app/serializers/user_serializer.rb",
+   "line": 153,
+   "title": "website_name skips the untrusted-field restriction, so anonymous visitors can see TL0 users' websites.",
+   "description": "The `website` field is listed in `untrusted_attributes`, which hides it from anonymous viewers when the user is TL0 (`scope.restrict_user_fields?`), but the new `website_name` field is not on that list. Its guard is also named `include_website_name` with no trailing `?`, so ActiveModel::Serializers never calls it and the field is always serialized. As a result, anonymous visitors see the spammer-controlled host and full path in the JSON and on the profile page. This defeats the anti-spam protection, which exists to stop new accounts from publishing links to search engines and visitors.",
+   "severity": "medium",
+   "confidence": 0.8,
+   "source": "fresh-security",
+   "support": 5,
+   "members": [
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "website_name skips the untrusted-field restriction, so anonymous visitors can see TL0 users' websites.",
+     "description": "The `website` field is listed in `untrusted_attributes`, which hides it from anonymous viewers when the user is TL0 (`scope.restrict_user_fields?`), but the new `website_name` field is not on that list. Its guard is also named `include_website_name` with no trailing `?`, so ActiveModel::Serializers never calls it and the field is always serialized. As a result, anonymous visitors see the spammer-controlled host and full path in the JSON and on the profile page. This defeats the anti-spam protection, which exists to stop new accounts from publishing links to search engines and visitors.",
+     "severity": "medium",
+     "confidence": 0.8,
+     "source": "fresh-security"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "`include_website_name` is missing the `?`, so the filter never runs and website_name bypasses the untrusted-attribute restriction",
+     "description": "ActiveModel::Serializer looks for `include_website_name?`, so this method is dead code and `website_name` is always serialized. `website` is in `untrusted_attributes` and is hidden when `scope.restrict_user_fields?(object)` is true (TL0 users viewed by anonymous), but `website_name` still exposes the website host/path for those users, and the template now renders it based on `model.website_name` alone.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 111,
+     "title": "website_name is not on the untrusted_attributes list, so the website of a restricted TL0 user leaks to anonymous viewers.",
+     "description": "`website` is in `untrusted_attributes`, so it is hidden when `scope.restrict_user_fields?(object)` is true, but the new `website_name` has no such check. Anonymous viewers of a TL0 user's profile get the website host and sometimes its path. The template then shows the globe icon and name, with a link whose href (`model.website`) is undefined.",
+     "severity": "high",
+     "confidence": 0.85,
+     "source": "fresh-contracts"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 111,
+     "title": "website_name is missing from untrusted_attributes, so it leaks a TL0 user's website to anonymous viewers.",
+     "description": "The `website` attribute is hidden by `untrusted_attributes` when `scope.restrict_user_fields?(object)` is true, which stops spam for TL0 users. The new `website_name` attribute has no such guard, so anonymous visitors still see the spammer's domain and, for same-domain sites, the full path. The template then also renders an anchor whose href is undefined.",
+     "severity": "medium",
+     "confidence": 0.75,
+     "source": "fresh-siblings"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 153,
+     "title": "`website_name` ignores the TL0/anonymous restriction that hides `website`, so the website leaks for restricted users.",
+     "description": "`website` is listed in `untrusted_attributes`, so it is hidden when `scope.restrict_user_fields?(object)` is true. The new `website_name` is not in that list, and its guard is named `include_website_name` without the `?`, so the serializer never calls it. As a result, anonymous visitors see the website domain/path of TL0 users in the JSON and on the profile page, which is exactly what the restriction is meant to stop.",
+     "severity": "high",
+     "confidence": 0.8,
+     "source": "fresh-intent"
+    }
+   ],
+   "importance": 0.4166666666666667,
+   "p": 0.5109
+  },
+  {
+   "file": "app/serializers/user_serializer.rb",
+   "line": 146,
+   "title": "The same-label-count sibling check treats unrelated domains under a shared multi-label suffix as the instance's domain.",
+   "description": "If both hosts have the same number of labels (more than two), the code only compares everything after the first label. So with an instance at `forum.co.uk` and a website at `evil.co.uk`, or `forum.github.io` and `someone.github.io`, the full path is shown for a third-party site. That breaks the promise to expand the path only when the website is on the instance's own domain.",
+   "severity": "medium",
+   "confidence": 0.55,
+   "source": "fresh-intent",
+   "support": 4,
+   "members": [
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 146,
+     "title": "The same-label-count sibling check treats unrelated domains under a shared multi-label suffix as the instance's domain.",
+     "description": "If both hosts have the same number of labels (more than two), the code only compares everything after the first label. So with an instance at `forum.co.uk` and a website at `evil.co.uk`, or `forum.github.io` and `someone.github.io`, the full path is shown for a third-party site. That breaks the promise to expand the path only when the website is on the instance's own domain.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-intent"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 146,
+     "title": "Same-parent-domain check compares everything after the first label, so unrelated domains under multi-part TLDs are treated as the same site",
+     "description": "When both hosts have the same number of labels (>2), only the first label is dropped before comparing, so `foo.co.uk` vs a forum at `bar.co.uk` (or any two hosts sharing a suffix like `x.github.io`/`y.github.io`) are considered the same domain and the full path is shown. The check has no notion of a registrable domain.",
+     "severity": "medium",
+     "confidence": 0.55,
+     "source": "fresh-mythos"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 146,
+     "title": "The same-parent-domain check treats any two 3+ label hosts with matching suffixes as the same site, e.g. public suffixes like co.uk or github.io.",
+     "description": "When both hosts have the same number of labels (more than 2), the code drops only the first label and compares the rest. So a forum at forum.co.uk treats a website such as attacker.co.uk as its own domain, and a forum at forum.github.io does the same for someone.github.io. In those cases it shows the full URL path, which the title only meant to do for sites on the instance's own domain.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-behaviour"
+    },
+    {
+     "file": "app/serializers/user_serializer.rb",
+     "line": 74,
+     "title": "Sibling-subdomain matching treats hosts with the same suffix as the same domain, including public suffixes.",
+     "description": "For instances on a three-label host such as `forum.co.uk`, any website on `x.co.uk` passes the `split('.')[1..-1]` comparison and shows its full path, even though the two sites are unrelated. This branch (`www.example.com` vs `forum.example.com`) also has no spec.",
+     "severity": "low",
+     "confidence": 0.4,
+     "source": "fresh-details"
+    }
+   ],
+   "importance": 0.35000000000000003,
+   "p": 0.392
+  }
+ ],
+ "stats": {}
+}
