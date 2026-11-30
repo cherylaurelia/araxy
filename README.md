@@ -26,7 +26,10 @@ steps a small model can do, and both check every quoted line against the real fi
   this repository it finds more, raises far fewer false alarms and uses fewer tokens.
 
 A third line of specialists reviews pull requests for ordinary defects, not only security flaws:
-see [Reviewing a change for bugs](#reviewing-a-change-for-bugs).
+see [Reviewing a change for bugs](#reviewing-a-change-for-bugs). For the strongest bug review,
+`araxy pr --engine agents` hands the change to eight Claude Code agents and a calibrated ranking
+step: F1 58.9 / F2 63.1 on 29 held-out pull requests of Martian's Code Review Bench, 4th of 22 tools
+on the same pull requests (see [Agent review](#agent-review---engine-agents)).
 
 ## How the swarm works
 
@@ -165,6 +168,80 @@ moved F1 by about 8 points. The public leaderboard ranks tools by F2 over all 50
 where the leading tools score about 58 to 65, so this is not a leaderboard result. Changes that
 raised the score on the ten tuning pull requests mostly did not carry over to these held-out ones.
 
+### Agent review (`--engine agents`)
+
+`araxy pr --base REF --engine agents` replaces the spotter and checker with Claude Code agents. It
+is the strongest bug reviewer in this repository and the most expensive, and it runs only Claude
+models through a logged-in `claude` command.
+
+1. **Snapshot.** The head tree of the change (from `git archive`, so no `.git` directory), its diff
+   and the base version of every changed file are copied to a temporary directory.
+2. **Hunt.** Eight agents review the change, each from a different angle: `general`, `behaviour`,
+   `contracts`, `siblings`, `intent`, `security`, `details`, and `mythos` (the general prompt on the
+   second model). Each is a `claude -p` call whose only tools are Read, Grep and Glob, confined to
+   the snapshot, with no settings, MCP servers or saved session. Prompts are in
+   [`src/araxy/lenses/`](src/araxy/lenses/).
+3. **Merge.** One call without tools groups the pooled comments by the defect they describe. A
+   defect's `support` is the number of agents that found it.
+4. **Rank.** The second model scores how much each defect matters, three times; `importance` is the
+   mean.
+5. **Post.** A logistic model of importance, support and rank gives each defect a probability of
+   being a real, important defect. Those at or above `--threshold` (default 0.3) are reported. The
+   weights ship in [`src/araxy/agent_weights.json`](src/araxy/agent_weights.json).
+
+Models: Claude Opus 5.5 (effort high) for seven agents and the merge, Claude Mythos 5.2 (effort
+medium) for the `mythos` agent and the ranking. `--model` and `--judge-model` change the two seats,
+`--lenses` the agents. A review makes about 15 model calls. On the benchmark below, the hunt alone
+used about $3.50 of usage per pull request at list price, run on a Claude subscription.
+
+Measured on 29 held-out pull requests from [Martian's Code Review
+Bench](https://github.com/withmartian/code-review-benchmark) (offline benchmark, 95 known issues
+in the `core` profile), scored with Claude Opus 4.5 as the judge, the judge model of Martian's
+published results. The other tools' scores are computed from the per-pull-request results Martian
+publishes, restricted to the same 29 pull requests and ranked by F2, the leaderboard's metric:
+
+| # | Tool | F2 | F1 | Precision | Recall |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Augment | 70.0 | 66.3 | 61.1% | 72.6% |
+| 2 | Qodo Extended | 66.5 | 66.7 | 67.0% | 66.3% |
+| 3 | Cubic v2 | 65.3 | 65.3 | 65.3% | 65.3% |
+| 4 | **Araxy, `--engine agents`** | **63.1** | **58.9** | **52.9%** | **66.3%** |
+| 5 | Qodo v2 | 61.6 | 59.4 | 56.1% | 63.2% |
+| 6 | GitHub Copilot v2 | 60.6 | 51.8 | 41.7% | 68.4% |
+| 7 | Sourcery | 57.9 | 53.7 | 47.9% | 61.1% |
+| 9 | Macroscope | 53.9 | 55.9 | 59.5% | 52.6% |
+| 10 | CodeRabbit | 52.3 | 43.1 | 33.3% | 61.1% |
+| 11 | Cursor Bugbot | 51.9 | 54.2 | 58.5% | 50.5% |
+| 12 | Greptile v4.1 | 51.1 | 51.9 | 53.3% | 50.5% |
+| 16 | Claude Code (CLI) | 45.3 | 45.3 | 45.3% | 45.3% |
+
+Ranks count all 22 tools; rows 8 and 13-22 are left out for space.
+
+How the number was kept honest:
+
+- **Held out.** The benchmark has 50 pull requests. Twenty were used for every design and tuning
+  decision; one could not be prepared; the other 29 were not looked at until the end.
+- **Frozen first.** Before the 29 were reviewed, the prompts, the merge and ranking steps and the
+  posting model were frozen and their SHA-256 hashes written down. The 29 were then reviewed and
+  judged once. The prompts and weights in this repository are byte-for-byte the frozen ones.
+- **Calibrated without peeking.** The posting model was fitted on the 20 tuning pull requests with
+  leave-one-repository-out cross-validation, which predicted F1 59.9. The held-out result was 58.9.
+
+Read it with its limits:
+
+- **One run on 29 pull requests.** Resampling the pull requests puts F1 between about 49 and 68
+  (95% bootstrap). Against the same pull requests, the gap to Greptile v4.1 (+7.0 F1) is likely but
+  not certain (paired bootstrap −3.6 to +17.8); the top three are ahead in 91-96% of resamples.
+- **Not the leaderboard.** Martian publishes only tools with public usage and runs its own
+  pipeline; Araxy has neither. The judge here is this repository's harness with Martian's judge
+  prompt and model, not Martian's full pipeline, and the leaderboard's own numbers are over all 50
+  pull requests.
+- **Same repositories.** The 20 tuning pull requests come from the same five projects as the 29.
+- **Harness, then engine.** The score was produced by the research harness this engine was ported
+  from, with the same prompts, models and weights. The engine itself has been run end to end on
+  a single pull request, not rerun on the whole benchmark.
+- **Cost.** At about $3.50 per pull request, it costs far more than a hosted review product.
+
 ## Install
 
 Requires Python 3.11 or later. Araxy has no runtime dependencies outside the standard library.
@@ -266,7 +343,10 @@ Common options:
 | `--fail-on {critical,high,medium,low,never}` | `high` | Exit 1 if a finding at or above this severity is reported; in `pr`, only findings the change introduced count |
 | `--model`, `--base-url` | | Override `ARAXY_MODEL`, `ARAXY_BASE_URL` |
 | `--judge-model MODEL` | | A second model for the judging step only (or `ARAXY_JUDGE_MODEL`) |
-| `--engine {line,graph}` | `line` | Which security engine to use; see [Two engines](#two-engines) |
+| `--engine {line,graph,agents}` | `line` | Which security engine to use; see [Two engines](#two-engines). `agents` (`pr` only) runs the [agent review](#agent-review---engine-agents) instead |
+| `--lenses NAMES` | all but `gaps` | With `--engine agents`: the hunting agents, comma-separated |
+| `--threshold F` | `0.3` | With `--engine agents`: post defects whose calibrated probability is at least F |
+| `--weights FILE` | shipped | With `--engine agents`: a different posting model |
 | `--graph FILE` | | With `--engine graph`: write the claim graph as JSON |
 | `--review {security,bugs,all}` | `security` | What to look for; `bugs` and `all` need `araxy pr` |
 | `--about TEXT` | | `pr`: the pull request's title, for the bug reviewers |
@@ -406,7 +486,9 @@ on a framework's behaviour. A good score here is necessary, not sufficient.
 - In the claim graph: calls made through a table or a callback are not resolved (the called
   function is treated as an assumed entry point), and facts are about data flow only, so a flaw
   that is purely a missing permission check or a logic error is out of its reach.
-- A proper score for the bug review of pull requests (all 50 pull requests, the benchmark's own judge).
+- A score for the bug review from Martian's own evaluation pipeline. The agent review was scored on
+  29 held-out pull requests with this repository's judge harness (Martian's judge prompt and model).
+- The agent review with models other than Claude: it runs through the `claude` command only.
 
 ## Development
 
