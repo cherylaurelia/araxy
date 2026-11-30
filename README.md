@@ -15,8 +15,8 @@ on real codebases or real CVEs.
 
 ## Two engines
 
-Araxy has two ways of looking for security flaws. Both read code only, both are built from narrow
-steps a small model can do, and both check every quoted line against the real file.
+Araxy has two ways of looking for security flaws. Both only read code, split the work into steps a
+small model can do, and check every quoted line against the real file.
 
 - **The line** (`--engine line`, the default): each piece of code goes down a line of five
   specialists that follow one input to one dangerous operation. Described in the next section.
@@ -25,11 +25,11 @@ steps a small model can do, and both check every quoted line against the real fi
   path before a judge rules. Described in [The claim graph](#the-claim-graph). On the benchmarks in
   this repository it finds more, raises far fewer false alarms and uses fewer tokens.
 
-A third line of specialists reviews pull requests for ordinary defects, not only security flaws:
-see [Reviewing a change for bugs](#reviewing-a-change-for-bugs). For the strongest bug review,
-`araxy pr --engine agents` hands the change to eight Claude Code agents and a calibrated ranking
-step: F1 58.9 / F2 63.1 on 29 held-out pull requests of Martian's Code Review Bench, 4th of 22 tools
-on the same pull requests (see [Agent review](#agent-review---engine-agents)).
+A third line of specialists reviews pull requests for ordinary bugs as well as security flaws
+(see [Reviewing a change for bugs](#reviewing-a-change-for-bugs)). `araxy pr --engine agents` is
+the strongest bug review: it hands the change to eight Claude Code agents and a calibrated ranking
+step, and scored F1 58.9 / F2 63.1 on 29 held-out pull requests of Martian's Code Review Bench,
+4th of 22 tools on the same pull requests (see [Agent review](#agent-review---engine-agents)).
 
 ## How the swarm works
 
@@ -56,19 +56,19 @@ down a line of five specialists, and many units are processed at once:
 
 Between steps 4 and 5, every quote the sceptic gives is checked against the real file with plain
 string matching. A hypothesis becomes a finding only if the sceptic confirms it with at least the
-minimum confidence and at least one quote is found in the code. Invented code cannot become a
-finding. Duplicate findings from overlapping units are then merged and ranked.
+minimum confidence and at least one quote is found in the code, so a quote the model made up
+cannot produce a finding. Duplicate findings from overlapping units are then merged and ranked.
 
-Why narrow steps: a small model does poorly when asked "find the vulnerabilities in this file",
-but can answer one bounded question about one function and reply in a fixed JSON shape. Each
+The steps are narrow because a small model does poorly when asked "find the vulnerabilities in
+this file", yet can answer one bounded question about one function in a fixed JSON shape. Each
 agent's reply is validated against a schema and re-asked when it is malformed, and the sceptic
 step exists to throw out the false positives that small models produce.
 
 ## The claim graph
 
-Complex flaws are not shaped like one function. The input is read in one place, handed through
-two others, parked in a table, and reaches the dangerous operation in a different request. No
-single agent sees the whole of it, and this engine never asks one to.
+A complex flaw usually spans several functions. The input is read in one place, handed through
+two others, parked in a table, and reaches the dangerous operation in a different request. In this
+engine no agent sees the whole path; plain code assembles it from small facts.
 
 1. **Ground facts.** For each unit, a fact agent records, per function, where data comes from
    (outside input, a parameter, another function's result, a store) and where it goes (a dangerous
@@ -78,7 +78,7 @@ single agent sees the whole of it, and this engine never asks one to.
 2. **Chains.** The orchestrator, which is plain code and no model, links facts from every unit
    into paths from outside input to a dangerous operation: through calls to the matching
    parameter, through return values, and through stores that one function writes and another
-   reads. This is where the knowledge of many agents is combined. A function nothing is seen to
+   reads. A function nothing is seen to
    call (a route handler, a command reached through a table) is taken as an entry point, and the
    chain is marked *assumed*.
 3. **Defence.** A defence agent argues that the chain does not work. Each objection must quote a
@@ -151,8 +151,9 @@ missing, a call that does not do what the author thinks, a translation in the wr
 spotter lists what the change may have broken in each changed unit, shown with the changed lines
 marked and the deleted lines listed; a checker rules on each suspicion, quotes the lines that
 decide it, and writes the comment for the author. Changed files of any text type are reviewed,
-not only source code. `--about "the pull request's title"` gives the reviewers that context, and
-`--max-comments N` (default 5) keeps the review to the most serious and most certain defects.
+including configuration and translation files. `--about "the pull request's title"` gives the
+reviewers that context, and `--max-comments N` (default 5) keeps the review to the most serious
+and most certain defects.
 
 Measured on ten held-out pull requests from Martian's Code Review Bench (31 known issues; none of
 these pull requests was used for tuning), with `--strong`, five comments per pull request, and
@@ -163,16 +164,16 @@ Claude Opus 4.5 as the judge, the same judge model Martian used:
 | Claude Mythos 5.2 (effort medium) | 44.8% | 41.9% | 43.3 | 42.5 | about $4.90 per pull request at list price |
 | GLM 5.3 (reasoning effort low) | 36.8% | 45.2% | 40.6 | 43.2 | about $0.09 per pull request |
 
-Read these with their limits. Ten pull requests is a small sample: repeated runs of the same setup
+Ten pull requests is a small sample: repeated runs of the same setup
 moved F1 by about 8 points. The public leaderboard ranks tools by F2 over all 50 pull requests,
 where the leading tools score about 58 to 65, so this is not a leaderboard result. Changes that
 raised the score on the ten tuning pull requests mostly did not carry over to these held-out ones.
 
 ### Agent review (`--engine agents`)
 
-`araxy pr --base REF --engine agents` replaces the spotter and checker with Claude Code agents. It
-is the strongest bug reviewer in this repository and the most expensive, and it runs only Claude
-models through a logged-in `claude` command.
+`araxy pr --base REF --engine agents` replaces the spotter and checker with Claude Code agents.
+It is the strongest and most expensive bug review in this repository, and it runs only Claude
+models, through a logged-in `claude` command.
 
 1. **Snapshot.** The head tree of the change (from `git archive`, so no `.git` directory), its diff
    and the base version of every changed file are copied to a temporary directory.
@@ -217,31 +218,30 @@ publishes, restricted to the same 29 pull requests and ranked by F2, the leaderb
 
 Ranks count all 22 tools; rows 8 and 13-22 are left out for space.
 
-How the number was kept honest (the scripts, the 29 reviews and every judge verdict are in
-[`bench/code-review`](bench/code-review/), so the score can be checked without spending anything):
+The scripts, the 29 reviews and every judge verdict are in [`bench/code-review`](bench/code-review/),
+so anyone can recompute the score without calling a model. The method:
 
-- **Held out.** The benchmark has 50 pull requests. Twenty were used for every design and tuning
-  decision; one could not be prepared; the other 29 were not looked at until the end.
-- **Frozen first.** Before the 29 were reviewed, the prompts, the merge and ranking steps and the
-  posting model were frozen and their SHA-256 hashes written down. The 29 were then reviewed and
-  judged once. The prompts and weights in this repository are byte-for-byte the frozen ones.
-- **Calibrated without peeking.** The posting model was fitted on the 20 tuning pull requests with
-  leave-one-repository-out cross-validation, which predicted F1 59.9. The held-out result was 58.9.
+- The benchmark has 50 pull requests. Twenty were used for every design and tuning decision, one
+  could not be prepared, and the other 29 were left alone until the end.
+- Before the 29 were reviewed, the prompts, the merge and ranking steps and the posting model were
+  frozen and their SHA-256 hashes written down. The 29 were then reviewed and judged once. The
+  prompts and weights in this repository are byte-for-byte the frozen ones.
+- The posting model was fitted on the 20 tuning pull requests. Leave-one-repository-out
+  cross-validation predicted F1 59.9; the held-out result was 58.9.
 
-Read it with its limits:
+Limits:
 
-- **One run on 29 pull requests.** Resampling the pull requests puts F1 between about 49 and 68
-  (95% bootstrap). Against the same pull requests, the gap to Greptile v4.1 (+7.0 F1) is likely but
-  not certain (paired bootstrap −3.6 to +17.8); the top three are ahead in 91-96% of resamples.
-- **Not the leaderboard.** Martian publishes only tools with public usage and runs its own
-  pipeline; Araxy has neither. The judge here is this repository's harness with Martian's judge
-  prompt and model, not Martian's full pipeline, and the leaderboard's own numbers are over all 50
-  pull requests.
-- **Same repositories.** The 20 tuning pull requests come from the same five projects as the 29.
-- **Harness, then engine.** The score was produced by the research harness this engine was ported
-  from, with the same prompts, models and weights. The engine itself has been run end to end on
-  a single pull request, not rerun on the whole benchmark.
-- **Cost.** At about $3.50 per pull request, it costs far more than a hosted review product.
+- It is one run on 29 pull requests. Resampling the pull requests puts F1 between about 49 and 68
+  (95% bootstrap). Against the same pull requests, Araxy is probably ahead of Greptile v4.1 (+7.0
+  F1, paired bootstrap −3.6 to +17.8), and the top three are ahead of Araxy in 91-96% of resamples.
+- Martian's leaderboard lists only tools with public usage, scores them with its own pipeline, and
+  uses all 50 pull requests. Araxy has no public usage, and the judge here is this repository's
+  harness with Martian's judge prompt and model.
+- The 20 tuning pull requests come from the same five projects as the 29.
+- The score was produced by the research harness this engine was ported from, with the same
+  prompts, models and weights. The engine itself has been run end to end on a single pull request
+  and has not been rerun on the whole benchmark.
+- At about $3.50 per pull request, it costs far more than a hosted review product.
 
 ## Install
 
@@ -463,7 +463,7 @@ flaw that crosses files, inside the helper that holds the dangerous line). A fin
 else is a false alarm. Results so far are in [`bench/README.md`](bench/README.md).
 
 These apps are easier than real code: each flaw sits in one short function, and nothing depends
-on a framework's behaviour. A good score here is necessary, not sufficient.
+on a framework's behaviour. A good score here does not show that Araxy works on real projects.
 
 ## Responsible use
 
@@ -473,8 +473,8 @@ on a framework's behaviour. A good score here is necessary, not sufficient.
   steps are descriptions in words.
 - The code is sent to the model endpoint you configure. Make sure that is acceptable for the
   code in question.
-- Findings are model output that passed automated checks, not proof. A person should confirm
-  each one before acting on it or reporting it.
+- A finding is model output that passed automated checks. A person should confirm each one
+  before acting on it or reporting it.
 
 ## Not built yet
 
