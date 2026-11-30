@@ -147,14 +147,15 @@ def canned() -> FakeClaude:
         },
         # pool order: general 0 and 1, behaviour 2, mythos 3
         merge={"groups": [{"members": [0, 2, 3], "best": 2}, {"members": [1], "best": 1}]},
-        ranks={OPUS: {"scores": [{"id": 0, "p": 0.8}, {"id": 1, "p": 0.1}]},
-               MYTHOS: {"scores": [{"id": 0, "p": 0.6}, {"id": 1, "p": 0.3}]}},
+        # Mythos ranks alone; Opus's scores would change every importance if it were asked
+        ranks={OPUS: {"scores": [{"id": 0, "p": 0.1}, {"id": 1, "p": 0.9}]},
+               MYTHOS: {"scores": [{"id": 0, "p": 0.6}, {"id": 1, "p": 0.1}]}},
     )
 
 
 def p_of(importance: float, support: int, rank: int, top: int) -> float:
     """fit.py's features with the shipped weights."""
-    w = (-2.63, 2.67, 0.95, 1.37, 0.19)
+    w = Weights.load().weights
     x = (1.0, importance, support / 8, 1 / (1 + rank), support / top)
     return 1 / (1 + math.exp(-sum(a * b for a, b in zip(w, x))))
 
@@ -212,7 +213,7 @@ def test_merge_and_rank_run_without_tools_on_the_pooled_comments(repo: Path) -> 
     assert "Below are 4 review comments" in merge["prompt"] and "from 0 to 3" in merge["prompt"]
     assert "[2] `app.py` line 6: Missing user is cached forever Missing user is cached forever, explained." in merge["prompt"]
     ranks = fake.of("rank")
-    assert sorted((c["model"], flag(c["cmd"], "--effort")) for c in ranks) == [(MYTHOS, "medium")] * 3 + [(OPUS, "high")] * 3
+    assert [(c["model"], flag(c["cmd"], "--effort")) for c in ranks] == [(MYTHOS, "medium")] * 3
     assert all(flag(c["cmd"], "--tools") == "" and c["entries"] == [] for c in ranks)
     prompt = ranks[0]["prompt"]
     assert prompt.startswith(f'A pull request titled "{TITLE}"')
@@ -225,20 +226,20 @@ def test_a_defect_is_posted_with_its_best_member_support_importance_and_p(repo: 
     assert (finding.id, finding.file, finding.line, finding.title) == ("ARX-001", "app.py", 6, "Missing user is cached forever")
     assert (finding.severity, finding.confidence, finding.introduced_by_change) == ("high", 0.7, True)
     scores = result.stats["agent_scores"]["ARX-001"]
-    assert scores["support"] == 3 and scores["importance"] == pytest.approx(0.7)
-    assert scores["p"] == pytest.approx(p_of(0.7, 3, 0, 3), abs=1e-4)
+    assert scores["support"] == 3 and scores["importance"] == pytest.approx(0.6)
+    assert scores["p"] == pytest.approx(p_of(0.6, 3, 0, 3), abs=1e-4)
     assert "`app.py` line 5: Stale None in cache" in finding.trace[-1]  # the snapshot path is made relative
-    assert finding.trace[0].startswith("agents: p 0.76")
-    assert result.stats["llm_calls"] == 8 + 1 + 6 and result.stats["cost_usd"] == pytest.approx(15 * 0.25)
+    assert finding.trace[0].startswith("agents: p 0.74, importance 0.60, found by 3 of 8 lenses")
+    assert result.stats["llm_calls"] == 8 + 1 + 3 and result.stats["cost_usd"] == pytest.approx(12 * 0.25)
     assert (result.stats["comments"], result.stats["defects"], result.stats["posted"]) == (4, 2, 1)
     assert result.errors == []
 
 
 def test_a_lower_threshold_posts_more_defects_in_order_of_p(repo: Path) -> None:
-    result = run(repo, canned(), threshold=0.2)
+    result = run(repo, canned(), threshold=0.1)
     assert [(f.id, f.file) for f in result.findings] == [("ARX-001", "app.py"), ("ARX-002", "lib.py")]
-    assert result.stats["agent_scores"]["ARX-002"]["p"] == pytest.approx(p_of(0.2, 1, 1, 3), abs=1e-4)
-    assert p_of(0.2, 1, 1, 3) < 0.3 < p_of(0.7, 3, 0, 3)
+    assert result.stats["agent_scores"]["ARX-002"]["p"] == pytest.approx(p_of(0.1, 1, 1, 3), abs=1e-4)
+    assert 0.1 < p_of(0.1, 1, 1, 3) < 0.3 < p_of(0.6, 3, 0, 3)
 
 
 def test_a_bad_reply_is_retried_and_a_lens_that_never_answers_is_an_error(repo: Path) -> None:
@@ -256,11 +257,11 @@ def test_a_bad_reply_is_retried_and_a_lens_that_never_answers_is_an_error(repo: 
 def test_a_failed_merge_keeps_every_comment_and_failed_rankers_leave_importance_unknown(repo: Path) -> None:
     fake = canned()
     fake.merge = "nope"
-    fake.ranks = {OPUS: "nope", MYTHOS: "nope"}
+    fake.ranks = {MYTHOS: "nope"}
     result = run(repo, fake, threshold=0.0)
     assert result.stats["defects"] == 4
     assert {s["importance"] for s in result.stats["agent_scores"].values()} == {-1.0}
-    assert len(result.errors) == 7
+    assert [e.split(":")[0] for e in result.errors] == ["merge"] + [f"ranker {MYTHOS}"] * 3
 
 
 def test_the_gaps_lens_runs_after_a_first_merge_with_the_known_defects(repo: Path) -> None:
@@ -303,7 +304,7 @@ def test_a_posting_model_of_the_wrong_shape_is_refused(tmp_path: Path, model: An
 
 
 def test_the_shipped_posting_model_is_the_placeholder_fit() -> None:
-    assert Weights.load() == Weights((-2.63, 2.67, 0.95, 1.37, 0.19), 8)
+    assert Weights.load() == Weights((-2.291603703070402, 3.2801716139757544, 0.5038896768525342, 1.050423086361637, 0.12838302393498607), 8)
 
 
 FAKE_CLAUDE = '''#!{python}
@@ -350,8 +351,8 @@ def test_araxy_pr_with_the_agents_engine_writes_the_usual_report(
     [finding] = report["findings"]
     assert (finding["file"], finding["line"], finding["severity"], finding["introduced_by_change"]) == ("app.py", 5, "high", True)
     assert report["stats"]["agent_scores"]["ARX-001"]["support"] == 2
-    assert report["stats"]["cost_usd"] == pytest.approx(0.5 * (8 + 1 + 6))
-    assert len(claude_on_path.read_text().splitlines()) == 15
+    assert report["stats"]["cost_usd"] == pytest.approx(0.5 * (8 + 1 + 3))
+    assert len(claude_on_path.read_text().splitlines()) == 12
     assert cli.main(["pr", str(repo), "--base", "base", "--head", "feature", "--engine", "agents",
                      "--fail-on", "never", "--output", str(out), "-q"]) == cli.EXIT_CLEAN
 
@@ -371,7 +372,7 @@ def test_agents_engine_options_choose_lenses_models_threshold_and_weights(
     assert code == cli.EXIT_FINDINGS and len(json.loads(out.read_text())["findings"]) == 1
     calls = [json.loads(line) for line in claude_on_path.read_text().splitlines()]
     models = sorted((flag(c, "--model"), str(flag(c, "--effort"))) for c in calls)
-    assert models == [("claude-other", "medium")] * 3 + [("claude-x", "max")] * 5
+    assert models == [("claude-other", "medium")] * 3 + [("claude-x", "max")] * 2
 
 
 @pytest.mark.parametrize("argv, message", [

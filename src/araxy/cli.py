@@ -757,7 +757,7 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
 def _agent_settings(args: argparse.Namespace, env: Mapping[str, str]) -> agent_review.Settings:
     """The agents engine's settings from the options; with ARAXY_BASE_URL (or --base-url) `claude-code:`,
     ARAXY_MODEL / ARAXY_CLAUDE_EFFORT set the main seat and ARAXY_JUDGE_MODEL / ARAXY_JUDGE_CLAUDE_EFFORT
-    the second (the mythos lens and the second ranker). --model and --judge-model always do."""
+    the second (the mythos lens and the ranker). --model and --judge-model always do."""
     base_url = args.base_url if args.base_url is not None else env.get("ARAXY_BASE_URL", "")
     claude = base_url.strip().rstrip(":/") == "claude-code"
     seats = dict(agent_review.SEATS)

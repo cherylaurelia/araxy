@@ -3,7 +3,7 @@
 snapshot of (repo, base, head): the head tree, no .git, plus .araxy-pr/{diff.patch,title.txt,base/}
   -> hunt: one `claude -p` agent per lens, with Read, Grep and Glob confined to the snapshot
   -> merge: one call without tools groups the pooled comments by defect; `support` = lenses that found it
-  -> rank: two rankers score every defect, three times each; `importance` = the mean of their means
+  -> rank: the second seat (Mythos) scores every defect three times; `importance` = the mean of its scores
   -> post: a logistic model of importance and support gives `p`; defects with p >= threshold, by p
 
 Every model call goes through one `Runner`, so tests can stand in for the `claude` command.
@@ -73,7 +73,7 @@ LENSES: dict[str, Lens] = {lens.name: lens for lens in (
 )}
 DEFAULT_LENSES = ("general", "behaviour", "contracts", "siblings", "intent", "security", "details", "mythos")
 SEATS: dict[str, Seat] = {"primary": Seat("claude-opus-5-5", "high"), "second": Seat("claude-mythos-5-2", "medium")}
-RANKERS = ("primary", "second")
+RANKERS = ("second",)  # Mythos ranks alone: LORO-CV F1 59.9 vs 56.5 for the mean of both (decision.tsv p2-ranker)
 
 HUNT_SCHEMA = {"type": "object", "required": ["findings"], "properties": {"findings": {"type": "array", "items": {
     "type": "object", "required": ["file", "line", "title", "description", "severity", "confidence"],
