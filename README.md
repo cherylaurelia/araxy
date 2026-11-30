@@ -8,6 +8,33 @@ Version 0.1.0, a personal project. It has been tested on synthetic apps and on M
 Review Bench, but not yet on a real codebase or a real CVE. There is no licence yet (see
 `LICENSE-NOTE.md`).
 
+## How it differs
+
+Rule-based scanners such as Semgrep and CodeQL need a hand-written rule for each bug pattern,
+language and framework. Many LLM reviewers ask one model to read a diff or file and report what
+it sees. Araxy does neither:
+
+- In the security engines, no model is trusted on its own word. A finding has to quote the
+  lines that make it true, and plain string matching checks each quote against the file. A quote
+  the model invented can't produce a finding.
+- Cross-file flaws are put together by code. In the claim graph engine each agent sees one
+  function and records small facts about where data comes from and goes. Ordinary code links
+  those facts across calls, return values and stored data into a path from input to dangerous
+  operation. No model has to hold the whole path in its head.
+- Every security finding is argued against before it's reported. In the claim graph a defence
+  agent must name the line it thinks blocks the attack, and a judge rules on each objection. The
+  graph of facts, objections and rulings is saved, so you can see why something was reported or
+  dismissed.
+- Cheap models can do the work, because each step asks one narrow question. With Ling 3.0 Flash
+  (a cheap hosted model) and Haiku 5.5 as judge, the claim graph found 93 to 98 of 100 planted
+  flaws with 1 to 3 false alarms. The line engine, which looks at each function on its own, found
+  76 with 25 false alarms using the same models.
+- The same pipeline reads 15 languages with no per-language rules (12 are in the benchmark). It
+  runs on any OpenAI-compatible endpoint, including a local model, so code can stay on your
+  machine.
+- The PR review score can be reproduced. It is on held-out data, the pipeline was frozen before
+  testing, and the judge verdicts are committed, so anyone can recompute it.
+
 ## Results
 
 ### PR bug review (`araxy pr --engine agents`)
