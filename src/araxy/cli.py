@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__
+from . import __version__, agent_review
 from .bench import BenchResult, Case, load_cases, render_bench, run_bench
 from .budget import Budget
 from .dedupe import dedupe, rank, same_flaw
@@ -23,7 +23,7 @@ from .gitrun import run_git
 from .graph import GraphSwarm, to_mermaid
 from .llm import ChatModel, LLMError
 from .llm_cache import CachedModel
-from .llm_claude_code import ClaudeCodeModel
+from .llm_claude_code import EFFORTS, ClaudeCodeModel
 from .llm_openai import OpenAICompatModel
 from .report_md import render_markdown
 from .repo import detect_language, iter_source_files
@@ -118,8 +118,9 @@ def _build_parser() -> _Parser:
         help="what to look for: security flaws (default), defects a change introduces (pr only), or both",
     )
     common.add_argument(
-        "--engine", choices=("line", "graph"), default="line",
-        help="security engine: the line of specialists (default), or the claim graph that chains facts across files",
+        "--engine", choices=("line", "graph", "agents"), default="line",
+        help="security engine: the line of specialists (default), or the claim graph that chains facts across files; "
+        "agents (pr only): instead of any other review, Claude Code agents hunt for defects in a sealed snapshot of the change",
     )
     common.add_argument(
         "--graph", metavar="FILE",
@@ -166,6 +167,16 @@ def _build_parser() -> _Parser:
     pr.add_argument("path", nargs="?", default=".")
     pr.add_argument("--base", required=True, metavar="REF")
     pr.add_argument("--head", default="HEAD", metavar="REF")
+    pr.add_argument(
+        "--lenses", metavar="NAMES", default=",".join(agent_review.DEFAULT_LENSES),
+        help=f"with --engine agents: the hunting agents, comma-separated, from {', '.join(agent_review.LENSES)} "
+        "(default: all but gaps)",
+    )
+    pr.add_argument(
+        "--threshold", type=_fraction, default=0.3, metavar="F",
+        help="with --engine agents: post the defects whose calibrated probability is at least F (default 0.3)",
+    )
+    pr.add_argument("--weights", metavar="FILE", help="with --engine agents: the posting model (default: the one araxy ships)")
     bench = commands.add_parser("bench", parents=[common], allow_abbrev=False, help="run the CVE review benchmark")
     bench.add_argument("cases", metavar="CASES.json")
     return parser
@@ -695,6 +706,10 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     base = args.base if pr_mode else None
     head = args.head if pr_mode else "HEAD"
     target = f"{args.path} ({base}...{head})" if pr_mode else str(args.path)
+    if args.engine == "agents":
+        if not pr_mode:
+            raise _UsageError("araxy scan: --engine agents reviews a change; use it with `araxy pr --base REF`")
+        return _run_agents(args, console, target)
     if args.review != "security" and not pr_mode:
         raise _UsageError("araxy scan: --review bugs looks at what a change introduces; use it with `araxy pr --base REF`")
     if args.graph and args.engine != "graph":
@@ -739,6 +754,52 @@ def _run_scan(args: argparse.Namespace, model: ChatModel | None, console: _Conso
     return _exit_code(result, args.fail_on, pr_mode)
 
 
+def _agent_settings(args: argparse.Namespace, env: Mapping[str, str]) -> agent_review.Settings:
+    """The agents engine's settings from the options; with ARAXY_BASE_URL (or --base-url) `claude-code:`,
+    ARAXY_MODEL / ARAXY_CLAUDE_EFFORT set the main seat and ARAXY_JUDGE_MODEL / ARAXY_JUDGE_CLAUDE_EFFORT
+    the second (the mythos lens and the second ranker). --model and --judge-model always do."""
+    base_url = args.base_url if args.base_url is not None else env.get("ARAXY_BASE_URL", "")
+    claude = base_url.strip().rstrip(":/") == "claude-code"
+    seats = dict(agent_review.SEATS)
+    for seat, chosen, model_var, effort_var in (("primary", args.model, "ARAXY_MODEL", "ARAXY_CLAUDE_EFFORT"),
+                                                ("second", args.judge_model, "ARAXY_JUDGE_MODEL", "ARAXY_JUDGE_CLAUDE_EFFORT")):
+        model = (chosen or (env.get(model_var, "") if claude else "")).strip() or seats[seat].model
+        effort = (env.get(effort_var, "") if claude else "").strip() or seats[seat].effort
+        if effort not in EFFORTS:
+            raise _UsageError(f"araxy: {effort_var} must be one of {', '.join(EFFORTS)}")
+        seats[seat] = agent_review.Seat(model, effort)
+    lenses = tuple(name.strip() for name in args.lenses.split(",") if name.strip())
+    unknown = [name for name in lenses if name not in agent_review.LENSES]
+    if unknown or not lenses:
+        raise _UsageError(f"araxy pr: --lenses: unknown {', '.join(unknown) or 'empty list'}; "
+                          f"choose from {', '.join(agent_review.LENSES)}")
+    try:
+        weights = agent_review.Weights.load(args.weights)
+    except ValueError as exc:
+        raise _UsageError(f"araxy pr: --weights: {exc}") from None
+    return agent_review.Settings(lenses=lenses, seats=seats, weights=weights, threshold=args.threshold,
+                                 concurrency=args.concurrency)
+
+
+def _run_agents(args: argparse.Namespace, console: _Console, target: str) -> int:
+    """`araxy pr --engine agents`: the agent review of base...head, reported like any other review."""
+    for option in ("dry_run", "max_calls", "max_tokens"):
+        if getattr(args, option) not in (None, False):
+            raise _UsageError(f"araxy pr: --engine agents has no --{option.replace('_', '-')}; "
+                              "a review makes about 15 model calls")
+    settings = _agent_settings(args, os.environ)
+    _check_output_dir("--output", args.output)
+    _check_output_path("--output", args.output, args.path)
+    console.progress(f"araxy: reviewing {target} with {len(settings.lenses)} agents")
+    result = agent_review.review(Path(args.path), args.base, args.head, about=args.about, settings=settings,
+                                 progress=console.progress)
+    _redact_result(result, console)
+    for error in result.errors:
+        console.error(f"araxy: error: {error}")
+    _emit(_render(result, args.format, target), args.output, console)
+    return _exit_code(result, args.fail_on, True)
+
+
 def _bench_dict(result: BenchResult) -> dict[str, Any]:
     return {
         "araxy_version": __version__,
@@ -750,6 +811,8 @@ def _bench_dict(result: BenchResult) -> dict[str, Any]:
 def _run_bench(args: argparse.Namespace, model: ChatModel | None, console: _Console) -> int:
     if args.format == "sarif":
         raise _UsageError("araxy bench: --format sarif is not available for bench; use markdown or json")
+    if args.engine == "agents":
+        raise _UsageError("araxy bench: --engine agents runs only with `araxy pr`")
     try:
         cases = load_cases(args.cases)
     except (ValueError, OSError) as exc:
@@ -800,6 +863,10 @@ def main(argv: Sequence[str] | None = None, *, model: ChatModel | None = None) -
                                  and mark findings the change introduced (it touched a line
                                  between the entry point and the sink); a changed source
                                  file that cannot be reviewed is an error
+    araxy pr [PATH] --base REF --engine agents [--lenses NAMES] [--threshold F] [--weights FILE]
+                                 instead, Claude Code agents review a sealed snapshot of the
+                                 change (araxy.agent_review); --model and --judge-model pick
+                                 the models of its two seats
     araxy bench CASES.json       run the CVE review benchmark and print the score table
 
     Common options:

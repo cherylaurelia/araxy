@@ -5,6 +5,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from araxy import cli
 from araxy.agent_review import Settings, Weights, review
 from araxy.llm import LLMError
 
@@ -171,6 +173,14 @@ def test_each_lens_sees_the_head_tree_the_diff_the_title_and_the_base_versions_b
     assert not any(part == ".git" for name in lens["files"] for part in Path(name).parts)
 
 
+def test_a_subdirectory_still_snapshots_the_whole_repository(repo: Path) -> None:
+    fake = FakeClaude()
+    (repo / "sub").mkdir()
+    review(repo / "sub", "base", "feature", runner=fake, settings=Settings(lenses=("general",)))
+    snap = fake.of("lens")[0]["snapshot"]
+    assert snap["app.py"] == HEAD_APP.encode() and snap[".araxy-pr/base/app.py"] == BASE_APP.encode()
+
+
 def test_the_default_lenses_run_sealed_with_read_only_tools_on_their_models(repo: Path) -> None:
     fake = FakeClaude()
     run(repo, fake)
@@ -294,3 +304,86 @@ def test_a_posting_model_of_the_wrong_shape_is_refused(tmp_path: Path, model: An
 
 def test_the_shipped_posting_model_is_the_placeholder_fit() -> None:
     assert Weights.load() == Weights((-2.63, 2.67, 0.95, 1.37, 0.19), 8)
+
+
+FAKE_CLAUDE = '''#!{python}
+import json, os, sys
+prompt = sys.stdin.read()
+argv = sys.argv[1:]
+with open(os.environ["FAKE_CALLS"], "a") as f:
+    f.write(json.dumps(argv) + "\\n")
+if prompt.startswith("Below are"):
+    out = {{"groups": [{{"members": [0, 1], "best": 0}}]}}
+elif prompt.startswith("A pull request titled"):
+    out = {{"scores": [{{"id": 0, "p": 0.9}}]}}
+elif argv[argv.index("--model") + 1] == "claude-mythos-5-2" or prompt.startswith("You are reviewing a pull request for broken contracts"):
+    out = {{"findings": [{{"file": "app.py", "line": 5, "title": "Cache keeps None", "description": "It does.",
+                           "severity": "high", "confidence": 0.8}}]}}
+else:
+    out = {{"findings": []}}
+print(json.dumps({{"is_error": False, "result": "", "structured_output": out, "total_cost_usd": 0.5}}))
+'''
+
+
+@pytest.fixture
+def claude_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "bin"
+    directory.mkdir()
+    script = directory / "claude"
+    script.write_text(FAKE_CLAUDE.format(python=sys.executable))
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_CALLS", str(tmp_path / "calls.jsonl"))
+    for name in ("ARAXY_MODEL", "ARAXY_BASE_URL", "ARAXY_JUDGE_MODEL", "ARAXY_CLAUDE_EFFORT", "ARAXY_JUDGE_CLAUDE_EFFORT"):
+        monkeypatch.delenv(name, raising=False)
+    return tmp_path / "calls.jsonl"
+
+
+def test_araxy_pr_with_the_agents_engine_writes_the_usual_report(
+    repo: Path, tmp_path: Path, claude_on_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "report.json"
+    code = cli.main(["pr", str(repo), "--base", "base", "--head", "feature", "--engine", "agents", "--about", TITLE,
+                     "--format", "json", "--output", str(out), "-q"])
+    report = json.loads(out.read_text())
+    assert code == cli.EXIT_FINDINGS
+    [finding] = report["findings"]
+    assert (finding["file"], finding["line"], finding["severity"], finding["introduced_by_change"]) == ("app.py", 5, "high", True)
+    assert report["stats"]["agent_scores"]["ARX-001"]["support"] == 2
+    assert report["stats"]["cost_usd"] == pytest.approx(0.5 * (8 + 1 + 6))
+    assert len(claude_on_path.read_text().splitlines()) == 15
+    assert cli.main(["pr", str(repo), "--base", "base", "--head", "feature", "--engine", "agents",
+                     "--fail-on", "never", "--output", str(out), "-q"]) == cli.EXIT_CLEAN
+
+
+def test_agents_engine_options_choose_lenses_models_threshold_and_weights(
+    repo: Path, tmp_path: Path, claude_on_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    weights = tmp_path / "MODEL.json"
+    weights.write_text(json.dumps({"weights": [-9, 0, 0, 0, 0], "rich": False, "npass": 8}))
+    monkeypatch.setenv("ARAXY_BASE_URL", "claude-code:")
+    monkeypatch.setenv("ARAXY_JUDGE_MODEL", "claude-other")
+    monkeypatch.setenv("ARAXY_CLAUDE_EFFORT", "max")
+    out = tmp_path / "report.json"
+    code = cli.main(["pr", str(repo), "--base", "base", "--head", "feature", "--engine", "agents", "-q",
+                     "--lenses", "general,contracts", "--model", "claude-x", "--weights", str(weights),
+                     "--threshold", "0.0", "--format", "json", "--output", str(out)])
+    assert code == cli.EXIT_FINDINGS and len(json.loads(out.read_text())["findings"]) == 1
+    calls = [json.loads(line) for line in claude_on_path.read_text().splitlines()]
+    models = sorted((flag(c, "--model"), str(flag(c, "--effort"))) for c in calls)
+    assert models == [("claude-other", "medium")] * 3 + [("claude-x", "max")] * 5
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["scan", "{repo}", "--engine", "agents"], "araxy pr"),
+    (["pr", "{repo}", "--base", "base", "--engine", "agents", "--dry-run"], "--dry-run"),
+    (["pr", "{repo}", "--base", "base", "--engine", "agents", "--max-calls", "3"], "--max-calls"),
+    (["pr", "{repo}", "--base", "base", "--engine", "agents", "--lenses", "general,nosuch"], "nosuch"),
+    (["pr", "{repo}", "--base", "base", "--engine", "agents", "--weights", "/nonexistent/MODEL.json"], "posting model"),
+])
+def test_agents_engine_usage_errors(
+    repo: Path, claude_on_path: Path, capsys: pytest.CaptureFixture[str], argv: list[str], message: str
+) -> None:
+    assert cli.main([a.format(repo=repo) for a in argv]) == cli.EXIT_USAGE
+    assert message in capsys.readouterr().err
+    assert not claude_on_path.exists()

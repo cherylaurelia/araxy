@@ -311,9 +311,11 @@ def review(
 
 def snapshot(repo: Path, base: str, head: str, about: str, into: Path) -> None:
     """Write the head tree of base...head to `into` (no .git), with .araxy-pr/diff.patch, title.txt,
-    and base/<path> holding the version of each changed file at the merge base."""
+    and base/<path> holding the version of each changed file at the merge base. The whole repository
+    is snapshotted even when `repo` is one of its subdirectories."""
     _check_ref(base)
     _check_ref(head)
+    repo = Path(_git(repo, "rev-parse", "--show-toplevel").decode().strip())
     since = _git(repo, "merge-base", base, head).decode().strip()
     archive = into.parent / "head.tar"
     _git(repo, "archive", "--format=tar", f"--output={archive}", f"{head}^{{commit}}")
