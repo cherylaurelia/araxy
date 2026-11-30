@@ -4,7 +4,7 @@ import json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import fit  # noqa: E402
-R = Path("/Users/ken/araxy-work/martian/runs")
+R = Path(__file__).resolve().parents[1] / "martian" / "runs"
 out_tag, in_tag, model_path = sys.argv[1], sys.argv[2], sys.argv[3]
 threshold = float(sys.argv[4]) if len(sys.argv) > 4 else 0.3
 model = json.loads(Path(model_path).read_text())

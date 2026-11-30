@@ -217,7 +217,8 @@ publishes, restricted to the same 29 pull requests and ranked by F2, the leaderb
 
 Ranks count all 22 tools; rows 8 and 13-22 are left out for space.
 
-How the number was kept honest:
+How the number was kept honest (the scripts, the 29 reviews and every judge verdict are in
+[`bench/code-review`](bench/code-review/), so the score can be checked without spending anything):
 
 - **Held out.** The benchmark has 50 pull requests. Twenty were used for every design and tuning
   decision; one could not be prepared; the other 29 were not looked at until the end.

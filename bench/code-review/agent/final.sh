@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: final.sh MODEL_JSON [GAPS=0|1]   Frozen pipeline on the 29 untouched PRs: merge 8 lenses, Mythos ranking, frozen calibration, judge once.
 set -e
-A=/Users/ken/araxy-work/agent; M=/Users/ken/araxy-work/martian; MODEL="$1"; GAPS="${2:-0}"
+A="$(cd "$(dirname "$0")" && pwd)"; M="$(cd "$A/../martian" && pwd)"; MODEL="$1"; GAPS="${2:-0}"
 LENSES="fresh-general fresh-mythos fresh-behaviour fresh-contracts fresh-siblings fresh-intent fresh-security fresh-details"
 cd "$A"
 python3 -I cluster.py fresh-clu8 $LENSES --model claude-opus-5-5 --v2 --jobs 6 > fresh-clu8.log

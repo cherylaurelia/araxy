@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 A = Path(__file__).parent
-M = Path("/Users/ken/araxy-work/martian")
+M = Path(__file__).resolve().parents[1] / "martian"
 SNAP = A / "snap"
 sys.path.insert(0, str(M))
 from judge import golden, key_of  # noqa: E402

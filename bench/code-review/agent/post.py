@@ -3,7 +3,7 @@ usage: post.py OUT_TAG IN_TAG RULE [TOPK SORT_EXPR]   (RULE: a Python expression
 with TOPK, keep at most TOPK per PR by descending SORT_EXPR)"""
 import json, sys
 from pathlib import Path
-R = Path("/Users/ken/araxy-work/martian/runs")
+R = Path(__file__).resolve().parents[1] / "martian" / "runs"
 out_tag, in_tag, rule = sys.argv[1], sys.argv[2], sys.argv[3]
 out = R / out_tag; out.mkdir(parents=True, exist_ok=True)
 kept = total = 0

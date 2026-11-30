@@ -8,7 +8,7 @@ Plain-Python logistic regression with a small L2 penalty, so the result has no d
 import json, math, sys
 from pathlib import Path
 
-M = Path("/Users/ken/araxy-work/martian"); sys.path.insert(0, str(M))
+M = Path(__file__).resolve().parents[1] / "martian"; sys.path.insert(0, str(M))
 from judge import candidates_of, golden  # noqa: E402
 
 

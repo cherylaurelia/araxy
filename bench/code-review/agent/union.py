@@ -2,7 +2,7 @@
 usage: union.py OUT_TAG TAG [TAG...]   (tags are folders under martian/runs)"""
 import json, sys
 from pathlib import Path
-R = Path("/Users/ken/araxy-work/martian/runs")
+R = Path(__file__).resolve().parents[1] / "martian" / "runs"
 out = R / sys.argv[1]; out.mkdir(parents=True, exist_ok=True)
 keys = {p.stem for t in sys.argv[2:] for p in (R / t).glob("*.json") if not p.name.startswith("SCORE") and not p.name.endswith(".raw.json")}
 for k in sorted(keys):

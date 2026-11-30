@@ -3,7 +3,7 @@ usage: feat.py TAG FIELD [FIELD ...]   (needs martian/runs/TAG/SCORE-cc:claude-o
 import json, sys
 from collections import defaultdict
 from pathlib import Path
-M = Path("/Users/ken/araxy-work/martian"); sys.path.insert(0, str(M))
+M = Path(__file__).resolve().parents[1] / "martian"; sys.path.insert(0, str(M))
 from judge import candidates_of  # noqa: E402
 run = M / "runs" / sys.argv[1]
 det = json.loads((run / "SCORE-cc:claude-opus-4-5.json").read_text())["detail"]

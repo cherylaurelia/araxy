@@ -2,7 +2,7 @@
 usage: rules.py IN_TAG "RULE" ["RULE" ...]   prints core P/R/F1 per rule for every PR group judge.py reports."""
 import subprocess, sys
 from pathlib import Path
-A = Path(__file__).parent; M = Path("/Users/ken/araxy-work/martian")
+A = Path(__file__).parent; M = Path(__file__).resolve().parents[1] / "martian"
 in_tag = sys.argv[1]
 for i, spec in enumerate(sys.argv[2:]):
     tmp = f"_rule-{in_tag}-{i}"

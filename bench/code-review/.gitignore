@@ -1,0 +1,7 @@
+martian/data/
+martian/repos/
+martian/runs/
+martian/manifest.json
+agent/snap/
+agent/*.log
+__pycache__/

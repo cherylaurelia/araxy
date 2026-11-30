@@ -12,7 +12,7 @@ extra = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 run = M / "runs" / tag; run.mkdir(parents=True, exist_ok=True)
 src = run / "src"
 if not src.exists():
-    shutil.copytree(os.environ.get("ARAXY_SRC", "/Users/ken/araxy/src"), src, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(os.environ.get("ARAXY_SRC", str(M.resolve().parents[2] / "src")), src, ignore=shutil.ignore_patterns("__pycache__"))
 manifest = json.loads((M / "manifest.json").read_text())
 gold = golden()
 jobs = {}
@@ -38,7 +38,7 @@ def review(d, key, m):
     if True:
         subprocess.run(GIT + ["checkout", "-q", "-f", m["head"]], cwd=d, capture_output=True, timeout=900)
         subprocess.run(GIT + ["clean", "-qfdx"], cwd=d, capture_output=True, timeout=900)
-        cmd = ["/Users/ken/araxy/.venv/bin/python", "-c", "import sys; from araxy.cli import main; sys.exit(main())",
+        cmd = [os.environ.get("ARAXY_PYTHON", sys.executable), "-c", "import sys; from araxy.cli import main; sys.exit(main())",
                "pr", d, "--base", m["base"], "--head", m["head"], "--format", "json", "--output", str(run / f"{key}.json"),
                "--trace", str(run / f"{key}.trace"), "--fail-on", "never", "-q", "--max-calls", "1500", *extra,
                *(["--about", m.get("title", "")] if os.environ.get("PR_ABOUT") == "1" and m.get("title") else [])]
