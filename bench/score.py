@@ -1,7 +1,24 @@
 """Score araxy JSON reports of the benchmark apps against their answer keys.
 usage: python3 bench/score.py RESULTS_DIR bench/apps   (RESULTS_DIR holds <app>.json)"""
 import json, sys
+from math import sqrt
 from pathlib import Path
+
+def wilson(k, n, z=1.96):
+    """A 95% score interval (low, high) for k successes in n trials, as fractions in [0, 1]."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    margin = z / denom * sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return max(0.0, centre - margin), min(1.0, centre + margin)
+
+
+def ci(k, n):
+    low, high = wilson(k, n)
+    return f"95% CI {100 * low:.0f}-{100 * high:.0f}%"
+
 
 def overlaps(a, b, c, d):
     return a <= d and c <= b
@@ -90,10 +107,11 @@ def main(results, apps):
     print("\n".join(rows))
     if tot["apps"]:
         reported = tot["found"] + tot["fa"]
-        print(f"TOTAL {tot['apps']} apps: found {tot['found']}/{tot['vulns']} ({100*tot['found']/tot['vulns']:.0f}%), with the whole path {tot['full']}, right CWE on {tot['cwe_ok']}, "
+        print(f"TOTAL {tot['apps']} apps: found {tot['found']}/{tot['vulns']} ({100*tot['found']/tot['vulns']:.0f}%, {ci(tot['found'], tot['vulns'])}), with the whole path {tot['full']}, right CWE on {tot['cwe_ok']}, "
               f"false alarms {tot['fa']} ({tot['fa_lookalike']} of {tot['safe']} look-alikes flagged), "
-              f"precision {100*tot['found']/reported if reported else 0:.0f}%, errors {tot['errors']}")
+              f"precision {100*tot['found']/reported if reported else 0:.0f}% ({ci(tot['found'], reported)}), errors {tot['errors']}")
         print(f"      calls {tot['calls']}, tokens in/out {tot['ptok']}/{tot['ctok']}, {tot['secs']/60:.1f} min")
+        print("      one run; a change that stays inside these intervals is noise, not signal")
 
 if __name__ == "__main__":
     main(*sys.argv[1:3])
