@@ -485,7 +485,7 @@ def link(
             last = path[-1]
             if last.end.kind == "sink":
                 spot = (last.file, last.end.line)
-                if assumed and spot in reached:
+                if assumed and (spot in reached or (source.file, source.start.line, *spot) in pairs):
                     continue
                 if spot not in sinks and len(sinks) == MAX_CHAINS_PER_SOURCE:
                     note("sources")
